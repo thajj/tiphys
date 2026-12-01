@@ -58,7 +58,7 @@ Use **AI Ask** to draft a workflow, **Analyze with AI** for feedback on dependen
 
 ## Quickstart
 
-Use **Node.js 24** and **pnpm 10.29.3**, the versions used by CI. `.nvmrc` selects Node 24; `package.json` pins pnpm.
+Use **Node.js 24** and **pnpm 12.16.1**, the versions used by CI. `.nvmrc` selects Node 24; `package.json` pins pnpm.
 
 ```sh
 git clone https://github.com/thajj/tiphys.git

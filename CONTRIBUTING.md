@@ -4,7 +4,7 @@ Tiphys helps people design workflows visually, inspect their YAML, and run them 
 
 ## Local setup
 
-Use Node.js 24 and pnpm 10.29.3, then run:
+Use Node.js 24 and pnpm 12.16.1, then run:
 
 ```sh
 pnpm install --frozen-lockfile

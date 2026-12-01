@@ -1,6 +1,9 @@
 packages:
   - "apps/*"
   - "packages/*"
+engineStrict: true
+allowBuilds:
+  esbuild: true
 overrides:
   postcss-selector-parser: ^7.1.6
   "undici@>=7.0.0 <7.30.1": ^7.30.1

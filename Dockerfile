@@ -1,7 +1,7 @@
 FROM node:24-alpine AS build
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc turbo.json tsconfig.json tsconfig.base.json ./
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.json tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages
 COPY postcss.config.cjs tailwind.config.cjs vitest.config.ts vitest.setup.ts ./
