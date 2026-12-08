@@ -67,7 +67,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
       <div className="flex flex-col gap-3 p-4">
         <div
           role="alert"
-          className="rounded-xl border border-[rgba(239,68,68,0.28)] bg-[rgba(239,68,68,0.12)] px-3 py-2 text-sm text-[rgb(var(--wb-color-status-error))]"
+          className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3 py-2.5 text-[13px] text-[rgb(var(--wb-color-status-error))]"
         >
           {exportError}
         </div>
@@ -76,7 +76,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
             <button
               type="button"
               onClick={onUndo}
-              className="rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
+              className="h-8 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-border-strong))]"
             >
               Undo last change
             </button>
@@ -85,7 +85,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
             <button
               type="button"
               onClick={() => setShowImported(true)}
-              className="rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
+              className="h-8 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-border-strong))]"
             >
               Open imported YAML
             </button>
@@ -94,7 +94,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
+              className="h-8 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-border-strong))]"
             >
               Close
             </button>

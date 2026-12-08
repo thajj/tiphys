@@ -1,14 +1,15 @@
 import React, { useEffect, useState, useRef } from 'react';
 import type { AppNode, FlowNodeData, NameValue, ContainerConfig, Artifact } from '@tiphys/workflow-domain';
-import { Settings, Trash2, Plus, X, Cpu, HardDrive, Split, Repeat, ArrowRightCircle, Layers, Code, FolderOpen, Package, Cloud, Zap, Calendar, Sparkles, Loader2, ChevronDown, ChevronUp, Maximize2, RefreshCw } from 'lucide-react';
+import { Trash2, Plus, X, Cpu, HardDrive, Split, Repeat, ArrowRightCircle, Layers, Code, FolderOpen, Package, Cloud, Zap, Calendar, Sparkles, Loader2, ChevronDown, ChevronUp, Maximize2, RefreshCw, Lock } from 'lucide-react';
 import { geminiService } from '../services/geminiService';
 import Editor from '@monaco-editor/react';
 import { getWorkflowRuntime } from '../platform/runtime';
 import { draftMirrorStorage } from '../platform/storage';
-import { usePlatformTheme } from '@tiphys/ui-platform';
+import { Tooltip, usePlatformTheme } from '@tiphys/ui-platform';
 import { ConfirmationDialog } from './ConfirmationDialog';
 import { YamlDocumentEditor } from './YamlDocumentEditor';
 import { yamlModelPaths } from '../yaml/monacoYaml';
+import { NodeIcon, getNodeIconTone } from './CustomNode';
 
 interface NodeConfigPanelProps {
   selectedNode: AppNode | null;
@@ -251,23 +252,23 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ selectedNode, onChang
   const getResource = () => formData.resource || { action: 'create', manifest: '' };
   const getContainerSet = () => formData.containerSet || { containers: [] };
 
-  // Common Styles
-  const inputBaseClass = "w-full rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.38)] bg-[rgb(var(--wb-color-bg-base))] p-2.5 text-sm text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] focus-visible:border-[rgb(var(--wb-color-border-subtle)/0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.22)] focus-visible:ring-offset-2 focus-visible:ring-offset-[rgb(var(--wb-color-bg-surface))]";
-  const smallInputClass = "rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.38)] bg-[rgb(var(--wb-color-bg-base))] p-2 text-xs text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] focus-visible:border-[rgb(var(--wb-color-border-subtle)/0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.22)] focus-visible:ring-offset-2 focus-visible:ring-offset-[rgb(var(--wb-color-bg-surface))]";
-  const labelClass = "text-xs font-bold uppercase tracking-wide text-[rgb(var(--wb-color-text-muted))]";
-  const sectionCardClass = "rounded-xl border border-[rgb(var(--wb-color-border-subtle)/0.52)] bg-[rgb(var(--wb-color-bg-surface-hover)/0.7)] shadow-[0_10px_22px_rgba(15,23,42,0.05)]";
-  const subtleButtonClass = "border border-[rgb(var(--wb-color-border-subtle)/0.52)] bg-[rgb(var(--wb-color-bg-surface)/0.78)] text-[rgb(var(--wb-color-text-secondary))] hover:border-[rgb(var(--wb-color-border-strong)/0.52)] hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.82)] hover:text-[rgb(var(--wb-color-text-primary))]";
-  const accentButtonClass = "border border-[rgb(var(--wb-color-accent-primary)/0.32)] bg-[rgb(var(--wb-color-accent-primary)/0.18)] text-[rgb(var(--wb-color-accent-primary))] hover:bg-[rgb(var(--wb-color-accent-primary)/0.24)]";
-  const dividerClass = "border-[rgb(var(--wb-color-border-subtle)/0.38)]";
-  const sectionTitleClass = "font-semibold text-[rgb(var(--wb-color-text-primary))]";
+  // Common Styles (Attio inspector design language)
+  const inputBaseClass = "w-full rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-2.5 py-1.5 text-[13px] leading-5 text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]";
+  const smallInputClass = "rounded-[7px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-2 py-1.5 text-[12px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]";
+  const labelClass = "text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))]";
+  const sectionCardClass = "rounded-[10px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))]";
+  const subtleButtonClass = "border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))]";
+  const accentButtonClass = "border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]";
+  const dividerClass = "border-[rgb(var(--wb-color-border-hairline))]";
+  const sectionTitleClass = "font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]";
   const secondaryTextClass = "text-[rgb(var(--wb-color-text-secondary))]";
   const mutedTextClass = "text-[rgb(var(--wb-color-text-muted))]";
-  const inlineActionClass = "text-xs font-semibold text-[rgb(var(--wb-color-accent-primary))] transition-colors hover:text-[rgb(var(--wb-color-accent-primary-hover))]";
-  const iconButtonClass = "rounded-lg p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.82)] hover:text-[rgb(var(--wb-color-accent-primary))]";
-  const removeButtonClass = "rounded-md p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgba(239,68,68,0.08)] hover:text-[rgb(var(--wb-color-status-error))]";
-  const editorFrameClass = "overflow-hidden rounded-xl border border-[rgb(var(--wb-color-border-subtle)/0.56)] bg-[rgb(var(--wb-color-bg-base)/0.76)]";
-  const emptyStateClass = "text-xs italic text-[rgb(var(--wb-color-text-muted))]";
-  const checkboxClass = "h-4 w-4 rounded border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] text-[rgb(var(--wb-color-accent-primary))] focus:ring-[rgb(var(--wb-color-accent-primary)/0.2)]";
+  const inlineActionClass = "text-[12px] font-medium text-[rgb(var(--wb-color-accent-primary))] transition-colors hover:text-[rgb(var(--wb-color-accent-primary-hover))]";
+  const iconButtonClass = "rounded-[6px] p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]";
+  const removeButtonClass = "rounded-[6px] p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-status-error)/0.1)] hover:text-[rgb(var(--wb-color-status-error))]";
+  const editorFrameClass = "overflow-hidden rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))]";
+  const emptyStateClass = "text-[12px] text-[rgb(var(--wb-color-text-muted))]";
+  const checkboxClass = "h-4 w-4 rounded border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-accent-primary))] focus:ring-[rgb(var(--wb-color-accent-primary)/0.2)]";
 
   const renderArtifactForm = (type: 'inputs' | 'outputs') => {
       const artifacts = formData?.[type]?.artifacts || [];
@@ -344,75 +345,116 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ selectedNode, onChang
   return (
     <div className="wb-tokenized-panel flex h-full w-full flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]" id="config-panel">
       {/* Header */}
-      <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.44)] bg-[rgb(var(--wb-color-bg-surface)/0.94)]">
-        <div className="p-4 flex justify-between items-center">
-            <div>
-                <h2 className={`flex items-center gap-2 text-sm ${sectionTitleClass}`}>
-                    <Settings size={14} className={mutedTextClass} />
-                    {formData.label}
-                </h2>
-                <p className={`mt-1 text-[10px] font-medium uppercase tracking-wider ${mutedTextClass}`}>{formData.type}</p>
+      <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+                <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border ${getNodeIconTone(formData.type)}`}>
+                    <NodeIcon type={formData.type} size={13} />
+                </div>
+                <div className="min-w-0">
+                    <h2 className={`truncate text-[13.5px] leading-tight ${sectionTitleClass}`}>
+                        {formData.label}
+                    </h2>
+                    <p className={`mt-0.5 text-[11px] capitalize ${mutedTextClass}`}>{formData.type.replace(/-/g, ' ')}</p>
+                </div>
             </div>
 
-            <button
-                onClick={() => canUseAI && setShowAiEdit(!showAiEdit)}
-                disabled={!canUseAI}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all ${showAiEdit ? accentButtonClass : subtleButtonClass}`}
-            >
-                <Sparkles size={12} />
-                Edit with AI
-                {showAiEdit ? <ChevronUp size={12}/> : <ChevronDown size={12}/>}
-            </button>
+            {canUseAI ? (
+              <button
+                  type="button"
+                  onClick={() => setShowAiEdit(!showAiEdit)}
+                  className={`flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium transition-all ${showAiEdit ? accentButtonClass : subtleButtonClass}`}
+              >
+                  <Sparkles size={12} className="text-[rgb(var(--wb-color-accent-primary))]" />
+                  Edit with AI
+                  {showAiEdit ? <ChevronUp size={12}/> : <ChevronDown size={12}/>}
+              </button>
+            ) : (
+              <Tooltip
+                label="AI disabled"
+                description="AI-assisted generation and analysis are routed through the platform gateway and are currently disabled for this role or environment."
+                side="bottom"
+                align="end"
+                focusable
+              >
+                <button
+                    type="button"
+                    disabled
+                    className="flex h-7 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-[7px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] px-2.5 text-[12px] font-medium text-[rgb(var(--wb-color-text-muted))] opacity-75"
+                >
+                    <Sparkles size={12} className="opacity-70" />
+                    Edit with AI
+                    <Lock size={10} className="opacity-70" />
+                </button>
+              </Tooltip>
+            )}
         </div>
 
         {/* AI Edit Overlay */}
         {showAiEdit && canUseAI && (
-            <div className="px-4 pb-4 animate-fade-in-down border-b border-[rgb(var(--wb-color-border-subtle)/0.44)] bg-[rgb(var(--wb-color-bg-surface-hover)/0.62)]">
-                 <div className={`${sectionCardClass} p-3`}>
-                    <label className={`mb-1.5 block text-[10px] font-semibold uppercase tracking-wider ${mutedTextClass}`}>AI Instruction</label>
+            <div className="border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-4 py-3">
+                 <div className="rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-2.5 wb-shadow-control">
+                    <label className={`mb-1.5 block text-[11px] font-medium ${mutedTextClass}`}>AI Instruction</label>
                     <div className="flex gap-2">
                         <textarea
                             value={aiPrompt}
                             onChange={(e) => setAiPrompt(e.target.value)}
-                            className="flex-1 resize-none rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.38)] bg-[rgb(var(--wb-color-bg-base))] p-2 font-sans text-xs text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] focus-visible:border-[rgb(var(--wb-color-border-subtle)/0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.22)] focus-visible:ring-offset-2 focus-visible:ring-offset-[rgb(var(--wb-color-bg-surface))]"
+                            className="flex-1 resize-none rounded-md border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] p-2 font-sans text-[12px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:bg-[rgb(var(--wb-color-bg-surface))] focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]"
                             placeholder="e.g. Change image to node:18, add environment variable API_KEY, and set memory limit to 1Gi"
                             rows={2}
                         />
                         <button
+                            type="button"
                             onClick={handleAiEdit}
                             aria-label="Apply AI instruction"
                             disabled={aiLoading || !aiPrompt.trim()}
-                            className="flex items-center justify-center rounded-lg border border-[rgb(var(--wb-color-accent-primary)/0.34)] bg-[rgb(var(--wb-color-accent-primary))] px-3 py-1 text-white transition-colors hover:bg-[rgb(var(--wb-color-accent-primary-hover))] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="flex items-center justify-center rounded-lg border border-[rgb(var(--wb-color-accent-primary-hover)/0.35)] bg-[rgb(var(--wb-color-accent-primary))] px-2.5 py-1 text-white transition-colors hover:bg-[rgb(var(--wb-color-accent-primary-hover))] disabled:cursor-not-allowed disabled:opacity-45"
                         >
-                            {aiLoading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRightCircle size={16} />}
+                            {aiLoading ? <Loader2 size={15} className="animate-spin" /> : <ArrowRightCircle size={15} />}
                         </button>
                     </div>
                  </div>
             </div>
         )}
         {aiError && (
-          <div role="alert" className="mx-4 mb-4 rounded-md border border-[rgb(var(--wb-color-status-error)/0.4)] bg-[rgb(var(--wb-color-status-error)/0.08)] p-3 text-sm text-[rgb(var(--wb-color-status-error))]">
+          <div role="alert" className="mx-4 mb-3 rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3 py-2 text-[12.5px] text-[rgb(var(--wb-color-status-error))]">
             {aiError}
           </div>
         )}
       </div>
 
-      <div className="flex gap-1 border-b border-[rgb(var(--wb-color-border-subtle)/0.44)] bg-[rgb(var(--wb-color-bg-surface)/0.94)] px-3 py-2">
-            <button onClick={() => setActiveTab('props')} className={`flex-1 flex justify-center py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === 'props' ? 'bg-[rgb(var(--wb-color-bg-surface-active)/0.84)] text-[rgb(var(--wb-color-text-primary))]' : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.72)]'}`} title="Properties">
-                Properties
-            </button>
-            <button onClick={() => setActiveTab('logic')} className={`flex-1 flex justify-center py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === 'logic' ? 'bg-[rgb(var(--wb-color-bg-surface-active)/0.84)] text-[rgb(var(--wb-color-text-primary))]' : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.72)]'}`} title="Flow Logic">
-                Logic
-            </button>
-             <button onClick={() => setActiveTab('io')} className={`flex-1 flex justify-center py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === 'io' ? 'bg-[rgb(var(--wb-color-bg-surface-active)/0.84)] text-[rgb(var(--wb-color-text-primary))]' : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.72)]'}`} title="Inputs/Outputs">
-                I/O
-            </button>
-            <button onClick={() => setActiveTab('adv')} className={`flex-1 flex justify-center py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === 'adv' ? 'bg-[rgb(var(--wb-color-bg-surface-active)/0.84)] text-[rgb(var(--wb-color-text-primary))]' : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.72)]'}`} title="Advanced">
-                Advanced
-            </button>
+      <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-3.5 py-2">
+        <div
+          role="tablist"
+          aria-label="Step configuration"
+          className="flex items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5"
+        >
+            {([
+              ['props', 'Properties', 'Properties'],
+              ['logic', 'Logic', 'Flow Logic'],
+              ['io', 'I/O', 'Inputs/Outputs'],
+              ['adv', 'Advanced', 'Advanced'],
+            ] as const).map(([tabKey, tabLabel, tabTitle]) => (
+              <button
+                key={tabKey}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tabKey}
+                onClick={() => setActiveTab(tabKey)}
+                title={tabTitle}
+                className={`flex h-6 flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))] ${
+                  activeTab === tabKey
+                    ? 'bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control'
+                    : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]'
+                }`}
+              >
+                {tabLabel}
+              </button>
+            ))}
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-6">
+      <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto px-4 py-4">
 
         {/* === PROPERTIES TAB === */}
         {activeTab === 'props' && (
@@ -1018,12 +1060,13 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ selectedNode, onChang
 
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-[rgb(var(--wb-color-border-subtle)/0.44)] bg-[rgb(var(--wb-color-bg-surface-hover)/0.62)] p-4">
+      <div className="flex flex-col gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4 py-3">
         <button
+            type="button"
             onClick={() => setShowDeleteConfirmation(true)}
-            className="w-full flex items-center justify-center gap-2 rounded-lg border border-[rgb(var(--wb-color-border-subtle)/0.56)] bg-[rgba(239,68,68,0.08)] p-2.5 text-sm font-medium text-[rgb(var(--wb-color-status-error))] transition-colors hover:bg-[rgba(239,68,68,0.12)] hover:border-[rgb(var(--wb-color-border-strong)/0.54)]"
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[12.5px] font-medium text-[rgb(var(--wb-color-status-error))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-status-error)/0.45)] hover:bg-[rgb(var(--wb-color-status-error)/0.06)]"
         >
-            <Trash2 size={16} />
+            <Trash2 size={14} />
             Delete Step
         </button>
       </div>

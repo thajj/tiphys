@@ -28,15 +28,15 @@ const WorkflowEdge: React.FC<EdgeProps> = ({
     targetX,
     targetY,
     targetPosition,
-    borderRadius: 16,
+    borderRadius: 14,
     offset: 20,
   });
 
   const isActive = selected || isHovered;
 
   const edgeStyle = {
-    strokeWidth: isActive ? 2.5 : 2,
-    stroke: isActive ? 'rgb(var(--wb-color-accent-primary))' : 'rgb(148 163 184)',
+    strokeWidth: isActive ? 2 : 1.5,
+    stroke: isActive ? 'rgb(var(--wb-color-accent-primary))' : 'rgb(var(--wb-color-border-strong))',
     ...style,
   };
 
@@ -66,18 +66,18 @@ const WorkflowEdge: React.FC<EdgeProps> = ({
               transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
               pointerEvents: 'all',
             }}
-            className="nodrag nopan transition-all duration-200"
+            className="nodrag nopan transition-all duration-150"
             onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => setIsHovered(false)}
           >
             <button
               type="button"
               onClick={handleDelete}
-              className="flex h-5 w-5 items-center justify-center rounded-full border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-muted))] shadow-md transition-transform hover:scale-115 hover:border-[rgb(var(--wb-color-status-error))] hover:bg-[rgb(var(--wb-color-status-error))] hover:text-white"
+              className="flex h-5 w-5 items-center justify-center rounded-full border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-muted))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-status-error))] hover:bg-[rgb(var(--wb-color-status-error))] hover:text-white"
               title="Delete connection"
               aria-label="Delete connection"
             >
-              <X size={11} strokeWidth={2.5} />
+              <X size={11} strokeWidth={2.25} />
             </button>
           </div>
         </EdgeLabelRenderer>
