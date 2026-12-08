@@ -11,21 +11,21 @@ const StatusPill = ({ status }: { status?: string }) => {
   switch (status) {
     case 'Running':
       return (
-        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-blue-fg))] shadow-xs">
+        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-blue-fg))] wb-shadow-control">
           <Loader2 className="h-2.5 w-2.5 animate-spin" />
           Running
         </span>
       );
     case 'Succeeded':
       return (
-        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-green-fg))] shadow-xs">
+        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-green-fg))] wb-shadow-control">
           <Check className="h-2.5 w-2.5 stroke-[2.5]" />
           Completed
         </span>
       );
     case 'Failed':
       return (
-        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.12)] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-color-status-error))] shadow-xs">
+        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.12)] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-color-status-error))] wb-shadow-control">
           <X className="h-2.5 w-2.5 stroke-[2.5]" />
           Failed
         </span>
@@ -132,9 +132,9 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
 
   const isMonospaceSubtitle =
     !data.description?.trim() &&
-    ((data.type === 'container' || data.type === 'script') && Boolean(displayImage) ||
-      data.type === 'http' ||
-      data.type === 'sub-workflow' ||
+    (((data.type === 'container' || data.type === 'script') && Boolean(displayImage)) ||
+      (data.type === 'http' && Boolean(data.http)) ||
+      (data.type === 'sub-workflow' && Boolean(data.subWorkflow?.workflowName || data.subWorkflow?.workflowId)) ||
       data.type === 'suspend');
 
   return (
@@ -148,7 +148,7 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
       />
 
       {showStatusPill && (
-        <div className="pointer-events-none absolute -top-3 right-2.5 z-20">
+        <div className="pointer-events-none absolute -top-3 right-2.5 z-20 rounded-[7px] bg-[rgb(var(--wb-color-bg-surface))]">
           <StatusPill status={data.status} />
         </div>
       )}
