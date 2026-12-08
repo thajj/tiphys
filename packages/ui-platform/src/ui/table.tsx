@@ -5,7 +5,7 @@ export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>)
   return (
     <div className="relative w-full overflow-auto">
       <table
-        className={cn("w-full caption-bottom border-collapse text-sm", className)}
+        className={cn("w-full caption-bottom border-collapse text-[13px]", className)}
         {...props}
       />
     </div>
@@ -16,7 +16,7 @@ export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSec
   return (
     <thead
       className={cn(
-        "[&_tr]:border-b [&_tr]:border-[rgb(var(--wb-color-border-subtle)/0.72)]",
+        "[&_tr]:border-b [&_tr]:border-[rgb(var(--wb-color-border-hairline))]",
         className,
       )}
       {...props}
@@ -27,7 +27,7 @@ export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSec
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <tbody
-      className={cn("[&_tr:last-child]:border-0", className)}
+      className={cn("bg-[rgb(var(--wb-color-bg-surface))]", className)}
       {...props}
     />
   );
@@ -37,7 +37,7 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
   return (
     <tr
       className={cn(
-        "border-b border-[rgb(var(--wb-color-border-subtle)/0.56)] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover)/0.55)] data-[state=selected]:bg-[rgb(var(--wb-color-accent-primary)/0.1)]",
+        "h-10 border-b border-[rgb(var(--wb-color-border-hairline))] transition-colors hover:bg-[rgb(var(--wb-color-bg-base))] data-[state=selected]:bg-[rgb(var(--wb-color-accent-primary)/0.07)]",
         className,
       )}
       {...props}
@@ -49,7 +49,7 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
   return (
     <th
       className={cn(
-        "h-10 whitespace-nowrap px-3 text-left align-middle text-xs font-semibold uppercase tracking-[0.08em] text-[rgb(var(--wb-color-text-secondary))]",
+        "h-9 whitespace-nowrap border-r border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-3 text-left align-middle text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))] last:border-r-0",
         className,
       )}
       {...props}
@@ -61,7 +61,7 @@ export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCel
   return (
     <td
       className={cn(
-        "whitespace-nowrap px-3 py-2.5 align-middle text-sm text-[rgb(var(--wb-color-text-primary))]",
+        "whitespace-nowrap border-r border-[rgb(var(--wb-color-border-hairline))] px-3 py-2 align-middle text-[13px] tracking-[-0.005em] text-[rgb(var(--wb-color-text-primary))] last:border-r-0",
         className,
       )}
       {...props}

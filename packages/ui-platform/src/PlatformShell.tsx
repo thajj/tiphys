@@ -69,39 +69,38 @@ export function PlatformRail(props: {
         data-testid={`platform-rail-item-${item.id}`}
         aria-label={item.label}
         className={cn(
-          "relative h-8 w-8 rounded-md",
+          "relative h-8 w-8 rounded-[8px]",
           item.active
             ? "bg-[rgb(var(--wb-color-bg-surface-active))] text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-active))] hover:text-[rgb(var(--wb-color-text-primary))]"
-            : "text-[rgb(var(--wb-color-text-secondary))]",
+            : "text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
         )}
       >
-        {item.active ? (
-          <span className="absolute -left-2 top-1/2 h-3 w-0.5 -translate-y-1/2 rounded-full bg-[rgb(var(--wb-color-text-primary))]" />
-        ) : null}
         {item.icon}
       </Button>
     </Tooltip>
   );
 
   return (
-    <aside className="flex h-full min-h-0 w-12 flex-col items-center overflow-hidden border-r border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))]">
-      <div
-        className={cn(
-          "mb-2 mt-2 flex h-7 w-7 items-center justify-center rounded-md",
-          props.brandSurface === "plain"
-            ? "bg-transparent text-[rgb(var(--wb-color-text-primary))]"
-            : "bg-[rgb(var(--wb-color-accent-primary))] text-white",
-        )}
-      >
-        {props.brand}
+    <aside className="flex h-full min-h-0 w-12 flex-col items-center overflow-hidden border-r border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
+      <div className="flex h-12 w-full shrink-0 items-center justify-center border-b border-[rgb(var(--wb-color-border-hairline))]">
+        <div
+          className={cn(
+            "flex h-7 w-7 items-center justify-center rounded-[7px]",
+            props.brandSurface === "plain"
+              ? "bg-transparent text-[rgb(var(--wb-color-text-primary))]"
+              : "bg-[rgb(var(--wb-color-accent-primary))] text-white",
+          )}
+        >
+          {props.brand}
+        </div>
       </div>
 
-      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5">
+      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-2.5">
         {props.items.map(renderRailItem)}
       </nav>
 
       {props.footerItems && props.footerItems.length > 0 ? (
-        <div className="mb-2 flex w-full shrink-0 flex-col items-center gap-0.5">
+        <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-[rgb(var(--wb-color-border-hairline))] py-2.5">
           {props.footerItems.map(renderRailItem)}
         </div>
       ) : null}
@@ -117,10 +116,10 @@ export function PlatformTopbar(props: {
   actions?: ReactNode;
 }) {
   return (
-    <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3">
+    <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-3.5">
       <div className="flex min-w-0 items-center justify-self-start">{props.breadcrumbs}</div>
       <div className="justify-self-center">{props.center}</div>
-      <div className="flex shrink-0 items-center justify-end justify-self-end gap-2">
+      <div className="flex shrink-0 items-center justify-end justify-self-end gap-1.5">
         {props.environment}
         {props.search}
         {props.actions}
@@ -134,7 +133,7 @@ export function PlatformSegmentedTabs(props: { tabs: PlatformWorkspaceTab[] }) {
     <div
       data-testid="workflow-workspace-tabs"
       role="tablist"
-      className="inline-flex h-8 items-center rounded-md border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] p-0.5"
+      className="inline-flex h-8 items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5"
     >
       {props.tabs.map((tab) => (
         <button
@@ -145,9 +144,9 @@ export function PlatformSegmentedTabs(props: { tabs: PlatformWorkspaceTab[] }) {
           disabled={tab.disabled}
           onClick={tab.onClick}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-[5px] px-3 text-xs font-semibold transition-colors disabled:opacity-50",
+            "inline-flex h-[26px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 disabled:opacity-45",
             tab.active
-              ? "bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+              ? "bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control"
               : "text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]",
           )}
         >
@@ -170,16 +169,16 @@ export function PlatformSectionHeader(props: {
   footer?: ReactNode;
 }) {
   return (
-    <section className="border-b border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))]">
-      <div className="flex h-12 min-w-0 items-center gap-3 px-3">
+    <section className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))]">
+      <div className="flex h-12 min-w-0 items-center gap-3 px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           {props.icon ? (
             <div
               className={cn(
-                "flex shrink-0 items-center justify-center rounded-md",
+                "flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px]",
                 props.iconSurface === "plain"
-                  ? "p-0"
-                  : "border border-[rgb(var(--wb-color-border-subtle)/0.9)] bg-[rgb(var(--wb-color-accent-primary)/0.08)] p-1 text-[rgb(var(--wb-color-accent-primary))]",
+                  ? "p-0 text-[rgb(var(--wb-color-text-secondary))]"
+                  : "border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]",
               )}
             >
               {props.icon}
@@ -187,12 +186,14 @@ export function PlatformSectionHeader(props: {
           ) : null}
           <div className="min-w-0 flex-1 overflow-hidden">
             {props.eyebrow ? (
-              <div className="truncate text-[10px] font-bold uppercase tracking-[0.18em] text-[rgb(var(--wb-color-text-secondary))]">
+              <div className="truncate text-[11px] font-medium text-[rgb(var(--wb-color-text-muted))]">
                 {props.eyebrow}
               </div>
             ) : null}
             <div className="flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-base font-semibold tracking-tight">{props.title}</h1>
+              <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+                {props.title}
+              </h1>
               {props.meta ? (
                 <div className="hidden min-w-0 items-center gap-1.5 text-xs text-[rgb(var(--wb-color-text-secondary))] sm:flex">
                   {props.meta}
@@ -207,11 +208,11 @@ export function PlatformSectionHeader(props: {
           </div>
         </div>
         {props.actions ? (
-          <div className="flex shrink-0 items-center gap-1">{props.actions}</div>
+          <div className="flex shrink-0 items-center gap-1.5">{props.actions}</div>
         ) : null}
       </div>
       {props.footer ? (
-        <div className="border-t border-[rgb(var(--wb-color-border-subtle)/0.82)] px-2">{props.footer}</div>
+        <div className="border-t border-[rgb(var(--wb-color-border-hairline))] px-2">{props.footer}</div>
       ) : null}
     </section>
   );
@@ -239,41 +240,49 @@ export function PlatformInspectorFrame({
     <aside
       data-testid="workflow-inspector"
       className={cn(
-        "flex min-w-0 shrink-0 flex-col overflow-hidden border-l border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[-8px_0_20px_rgba(0,0,0,0.06)]",
+        "flex min-w-0 shrink-0 flex-col overflow-hidden border-l border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[-8px_0_24px_rgba(24,39,75,0.06)]",
         className,
       )}
       style={{ width: width ?? "min(100%, 24rem)", maxWidth: "100%" }}
     >
-      <div className="flex min-h-14 items-center border-b border-[rgb(var(--wb-color-border-subtle)/0.72)] px-1.5">
-        <div className="flex min-h-11 flex-1 gap-0.5 overflow-x-auto">
-          {visibleTabs.map((tab) => (
-            <button
-              key={tab.id}
-              id={`inspector-tab-${tab.id}`}
-              type="button"
-              onClick={() => onTabChange(tab.id)}
-              className={cn(
-                "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-sm font-semibold transition-colors",
-                activeTab === tab.id
-                  ? "text-[rgb(var(--wb-color-accent-primary))]"
-                  : "text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-accent-primary)/0.06)] hover:text-[rgb(var(--wb-color-text-primary))]",
-              )}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[rgb(var(--wb-color-border-hairline))] px-2.5">
+        <div className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar">
+          {visibleTabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`inspector-tab-${tab.id}`}
+                type="button"
+                onClick={() => onTabChange(tab.id)}
+                className={cn(
+                  "relative inline-flex h-full shrink-0 items-center gap-1.5 px-2.5 text-[13px] font-medium tracking-[-0.01em] transition-colors",
+                  isActive
+                    ? "text-[rgb(var(--wb-color-text-primary))]"
+                    : "text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]",
+                )}
+              >
+                <span className={cn(isActive ? "text-[rgb(var(--wb-color-accent-primary))]" : "opacity-80")}>
+                  {tab.icon}
+                </span>
+                <span>{tab.label}</span>
+                {isActive ? (
+                  <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[rgb(var(--wb-color-text-primary))]" />
+                ) : null}
+              </button>
+            );
+          })}
         </div>
         {onClose ? (
-          <Tooltip label="Close inspector">
+          <Tooltip label="Close inspector" side="left">
             <Button
               size="icon-sm"
               variant="ghost"
               onClick={onClose}
-              className="ml-1 text-[rgb(var(--wb-color-text-secondary))]"
+              className="ml-1 text-[rgb(var(--wb-color-text-muted))]"
               aria-label="Close inspector"
             >
-              <X size={16} />
+              <X size={15} />
             </Button>
           </Tooltip>
         ) : null}
@@ -285,30 +294,43 @@ export function PlatformInspectorFrame({
 
 const badgeToneClass = {
   default:
-    "border-[rgb(var(--wb-color-border-subtle)/0.96)] bg-[rgb(var(--wb-color-text-secondary)/0.08)] text-[rgb(var(--wb-color-text-secondary))]",
+    "border-[rgb(var(--wb-node-slate-border))] bg-[rgb(var(--wb-node-slate-bg))] text-[rgb(var(--wb-node-slate-fg))]",
   success:
-    "border-[rgb(var(--wb-color-status-success)/0.26)] bg-[rgb(var(--wb-color-status-success)/0.12)] text-[rgb(var(--wb-color-status-success))]",
+    "border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] text-[rgb(var(--wb-node-green-fg))]",
   warning:
-    "border-[rgb(var(--wb-color-status-warning)/0.26)] bg-[rgb(var(--wb-color-status-warning)/0.12)] text-[rgb(var(--wb-color-status-warning))]",
+    "border-[rgb(var(--wb-node-amber-border))] bg-[rgb(var(--wb-node-amber-bg))] text-[rgb(var(--wb-node-amber-fg))]",
   danger:
-    "border-[rgb(var(--wb-color-status-error)/0.24)] bg-[rgb(var(--wb-color-status-error)/0.12)] text-[rgb(var(--wb-color-status-error))]",
+    "border-[rgb(var(--wb-color-status-error)/0.28)] bg-[rgb(var(--wb-color-status-error)/0.1)] text-[rgb(var(--wb-color-status-error))]",
   info:
-    "border-[rgb(var(--wb-color-status-info)/0.24)] bg-[rgb(var(--wb-color-status-info)/0.12)] text-[rgb(var(--wb-color-status-info))]",
+    "border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]",
+} as const;
+
+const badgeDotClass = {
+  default: "bg-[rgb(var(--wb-color-text-muted))]",
+  success: "bg-[rgb(var(--wb-color-status-success))]",
+  warning: "bg-[rgb(var(--wb-color-status-warning))]",
+  danger: "bg-[rgb(var(--wb-color-status-error))]",
+  info: "bg-[rgb(var(--wb-color-status-info))]",
 } as const;
 
 export function PlatformStatusBadge(props: {
   children: ReactNode;
   tone?: keyof typeof badgeToneClass;
   pulse?: boolean;
+  dot?: boolean;
 }) {
+  const tone = props.tone ?? "default";
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg border px-1.5 py-0.5 text-[11px] font-bold tracking-wide",
-        badgeToneClass[props.tone ?? "default"],
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-1.5 py-[2px] text-[11.5px] font-medium leading-4 tracking-[-0.01em]",
+        badgeToneClass[tone],
         props.pulse && "animate-pulse",
       )}
     >
+      {props.dot ? (
+        <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", badgeDotClass[tone])} />
+      ) : null}
       {props.children}
     </span>
   );
@@ -321,15 +343,19 @@ export function PlatformEmptyState(props: {
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-full min-h-[280px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[rgb(var(--wb-color-border-subtle)/0.96)] bg-[rgb(var(--wb-color-bg-surface)/0.78)] px-4 py-5 text-center">
+    <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base)/0.65)] px-6 py-8 text-center">
       {props.icon ? (
-        <div className="flex items-center justify-center rounded-xl border border-[rgb(var(--wb-color-border-subtle)/0.9)] bg-[rgb(var(--wb-color-accent-primary)/0.08)] p-2 text-[rgb(var(--wb-color-text-secondary))]">
+        <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-secondary))] wb-shadow-control">
           {props.icon}
         </div>
       ) : null}
-      <div className="max-w-md">
-        <h2 className="mb-1 text-lg font-bold tracking-tight">{props.title}</h2>
-        <p className="text-sm leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">{props.body}</p>
+      <div className="max-w-sm">
+        <h2 className="mb-1 text-[14px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+          {props.title}
+        </h2>
+        <p className="text-[13px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
+          {props.body}
+        </p>
       </div>
       {props.action}
     </div>

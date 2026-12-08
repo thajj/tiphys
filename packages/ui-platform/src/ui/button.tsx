@@ -2,26 +2,26 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "../lib/cn";
 
 const BASE_BUTTON_CLASSES =
-  "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.45)] disabled:pointer-events-none disabled:opacity-50";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[13px] font-medium tracking-[-0.01em] transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.32)] focus-visible:ring-offset-1 focus-visible:ring-offset-[rgb(var(--wb-color-bg-surface))] disabled:pointer-events-none disabled:opacity-45";
 
 const VARIANT_CLASSES = {
   default:
-    "bg-[rgb(var(--wb-color-accent-primary))] text-white hover:bg-[rgb(var(--wb-color-accent-primary-hover))]",
+    "border border-[rgb(var(--wb-color-accent-primary-hover)/0.35)] bg-[rgb(var(--wb-color-accent-primary))] text-white shadow-[0_1px_2px_rgba(38,109,240,0.24)] hover:bg-[rgb(var(--wb-color-accent-primary-hover))]",
   outline:
-    "border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-secondary))] hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
+    "border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))]",
   ghost:
-    "text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
+    "border border-transparent text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
   danger:
-    "bg-[rgb(var(--wb-color-status-error))] text-white hover:bg-[rgb(var(--wb-color-status-error)/0.9)]",
+    "border border-[rgb(var(--wb-color-status-error)/0.35)] bg-[rgb(var(--wb-color-status-error))] text-white shadow-[0_1px_2px_rgba(206,46,75,0.2)] hover:bg-[rgb(var(--wb-color-status-error)/0.9)]",
   warning:
-    "bg-[rgb(var(--wb-color-status-warning))] text-white hover:bg-[rgb(var(--wb-color-status-warning)/0.9)]",
+    "border border-[rgb(var(--wb-color-status-warning)/0.35)] bg-[rgb(var(--wb-color-status-warning))] text-white hover:bg-[rgb(var(--wb-color-status-warning)/0.9)]",
 } as const;
 
 const SIZE_CLASSES = {
-  default: "h-9 px-3.5 py-2",
-  sm: "h-8 px-2.5 text-xs",
-  icon: "h-9 w-9 p-0",
-  "icon-sm": "h-8 w-8 p-0",
+  default: "h-8 px-3",
+  sm: "h-7 px-2.5 text-xs",
+  icon: "h-8 w-8 p-0",
+  "icon-sm": "h-7 w-7 p-0",
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANT_CLASSES;
