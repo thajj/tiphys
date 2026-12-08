@@ -18,18 +18,25 @@ import {
   TableHeader,
   TableRow,
   Tooltip,
+  cn,
 } from "@tiphys/ui-platform";
 import {
   Activity,
   ArrowUpRight,
+  Clock,
   FolderCog,
+  GitBranch,
+  Layers,
   Play,
   Plus,
   RefreshCcw,
   Save,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
+  Tag,
   Trash2,
+  X,
 } from "lucide-react";
 import type { BrowserNotificationPreferences } from "../platform/notificationPreferences";
 import { sendBrowserNotification } from "../platform/notificationPreferences";
@@ -47,12 +54,21 @@ const yamlOptions = { indent: 2, lineWidth: -1, noRefs: true } as const;
 type WorkflowsSectionProps = {
   namespace: string;
   notificationPreferences?: BrowserNotificationPreferences;
+  onOpenPipelines?: () => void;
 };
 
 type OperationsTab = "runs" | "templates";
 
 const textInputClass =
-  "h-9 w-full rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.7)] bg-[rgb(var(--wb-color-bg-base))] px-3 text-sm text-[rgb(var(--wb-color-text-primary))] outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.35)]";
+  "h-8 w-full rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-2.5 text-[13px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]";
+
+const phaseDotClass: Record<WorkflowPhase, string> = {
+  Pending: "bg-[rgb(var(--wb-color-status-warning))]",
+  Running: "bg-[rgb(var(--wb-color-status-info))]",
+  Succeeded: "bg-[rgb(var(--wb-color-status-success))]",
+  Failed: "bg-[rgb(var(--wb-color-status-error))]",
+  Error: "bg-[rgb(var(--wb-color-status-error))]",
+};
 
 const formatRelativeTime = (value?: string) => {
   if (!value) {
@@ -436,12 +452,12 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
   };
 
   const tabs = [
-    { id: "runs" as const, label: "Runs", icon: <Activity size={14} /> },
-    { id: "templates" as const, label: "Templates", icon: <FolderCog size={14} /> },
+    { id: "runs" as const, label: "Runs", icon: <Activity size={13} /> },
+    { id: "templates" as const, label: "Templates", icon: <FolderCog size={13} /> },
   ];
 
   const resourcePanelError = (message: string) => (
-    <div className="rounded-md border border-[rgb(var(--wb-color-status-error)/0.28)] bg-[rgb(var(--wb-color-status-error)/0.1)] px-3 py-2 text-sm text-[rgb(var(--wb-color-status-error))]">
+    <div className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3 py-2 text-[12.5px] text-[rgb(var(--wb-color-status-error))]">
       {message}
     </div>
   );
@@ -450,23 +466,32 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
     <>
       <div
         data-testid="workflows-section"
-        className="flex h-full min-h-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-base))]"
+        className="flex h-full min-h-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]"
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[rgb(var(--wb-color-border-subtle)/0.72)] px-4">
+          {/* Attio-style workspace header */}
+          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-4">
             <div className="flex min-w-0 items-center gap-3">
-              <h1 className="truncate text-base font-semibold">Workflows</h1>
-              <div className="flex items-center gap-1 rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.7)] p-0.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]">
+                  <Activity size={13} />
+                </span>
+                <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+                  Workflows
+                </h1>
+              </div>
+              <div className="inline-flex h-8 items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5">
                 {tabs.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => startTransition(() => setActiveTab(tab.id))}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-semibold transition-colors ${
+                    className={cn(
+                      "inline-flex h-[26px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150",
                       activeTab === tab.id
-                        ? "bg-[rgb(var(--wb-color-accent-primary)/0.14)] text-[rgb(var(--wb-color-accent-primary))]"
-                        : "text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]"
-                    }`}
+                        ? "bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control"
+                        : "text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]",
+                    )}
                   >
                     {tab.icon}
                     {tab.label}
@@ -474,12 +499,13 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                 ))}
               </div>
             </div>
+
             <div className="flex shrink-0 items-center gap-2">
               {activeTab === "runs" ? (
                 <>
                   <div className="relative w-64 max-w-[40vw]">
                     <Search
-                      size={14}
+                      size={13}
                       className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[rgb(var(--wb-color-text-muted))]"
                     />
                     <input
@@ -487,8 +513,18 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                       value={searchInput}
                       onChange={(event) => setSearchInput(event.target.value)}
                       placeholder="Search runs…"
-                      className="h-8 w-full rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.7)] bg-[rgb(var(--wb-color-bg-base))] py-0 pl-8 pr-3 text-sm outline-none"
+                      className="h-7 w-full rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] py-0 pl-8 pr-7 text-[12.5px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:bg-[rgb(var(--wb-color-bg-surface))] focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]"
                     />
+                    {searchInput ? (
+                      <button
+                        type="button"
+                        aria-label="Clear run search"
+                        onClick={() => setSearchInput("")}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                      >
+                        <X size={12} />
+                      </button>
+                    ) : null}
                   </div>
                   <Tooltip label="Refresh runs" side="bottom">
                     <Button
@@ -498,7 +534,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                       aria-label="Refresh runs"
                       onClick={() => void loadRuns()}
                     >
-                      <RefreshCcw size={14} />
+                      <RefreshCcw size={13} />
                     </Button>
                   </Tooltip>
                 </>
@@ -513,7 +549,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                   }}
                   disabled={!canManageWorkflowTemplates}
                 >
-                  <Plus size={14} />
+                  <Plus size={13} />
                   New template
                 </Button>
               )}
@@ -523,63 +559,144 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
           {activeTab === "runs" ? (
             <div className="flex min-h-0 flex-1 overflow-hidden">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="flex flex-wrap gap-1.5 border-b border-[rgb(var(--wb-color-border-subtle)/0.56)] px-4 py-2">
-                  {PHASE_OPTIONS.map((phase) => {
-                    const active = selectedPhases.includes(phase);
-                    return (
+                {/* Attio-style CRM view filter bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 inline-flex items-center gap-1.5 text-[12px] font-medium text-[rgb(var(--wb-color-text-muted))]">
+                      <SlidersHorizontal size={12} />
+                      Status
+                      {selectedPhases.length > 0 ? (
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-1 text-[10.5px] font-semibold tabular-nums text-[rgb(var(--wb-color-text-primary))]">
+                          {selectedPhases.length}
+                        </span>
+                      ) : null}
+                    </span>
+                    {PHASE_OPTIONS.map((phase) => {
+                      const active = selectedPhases.includes(phase);
+                      return (
+                        <button
+                          key={phase}
+                          type="button"
+                          data-testid={`workflow-phase-filter-${phase}`}
+                          onClick={() =>
+                            setSelectedPhases((previous) =>
+                              previous.includes(phase)
+                                ? previous.filter((value) => value !== phase)
+                                : [...previous, phase],
+                            )
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors",
+                            active
+                              ? "border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]"
+                              : "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-secondary))] hover:border-[rgb(var(--wb-color-border-strong))] hover:text-[rgb(var(--wb-color-text-primary))]",
+                          )}
+                        >
+                          <span className={cn("h-1.5 w-1.5 rounded-full", phaseDotClass[phase])} />
+                          {phase}
+                        </button>
+                      );
+                    })}
+                    {selectedPhases.length > 0 ? (
                       <button
-                        key={phase}
                         type="button"
-                        data-testid={`workflow-phase-filter-${phase}`}
-                        onClick={() =>
-                          setSelectedPhases((previous) =>
-                            previous.includes(phase)
-                              ? previous.filter((value) => value !== phase)
-                              : [...previous, phase],
-                          )
-                        }
-                        className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                          active
-                            ? "border-[rgb(var(--wb-color-accent-primary)/0.45)] bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]"
-                            : "border-[rgb(var(--wb-color-border-subtle)/0.7)] text-[rgb(var(--wb-color-text-secondary))]"
-                        }`}
+                        onClick={() => setSelectedPhases([])}
+                        className="ml-0.5 inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
                       >
-                        {phase}
+                        <X size={12} />
+                        Clear
                       </button>
-                    );
-                  })}
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-2 text-[12px] tabular-nums text-[rgb(var(--wb-color-text-muted))]">
+                    <span>
+                      {filteredWorkflows.length} {filteredWorkflows.length === 1 ? "run" : "runs"}
+                    </span>
+                    <span className="h-3 w-px bg-[rgb(var(--wb-color-border-hairline))]" />
+                    <span className="font-mono text-[11.5px]">{props.namespace}</span>
+                  </div>
                 </div>
 
                 {workflowsLoading ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-[rgb(var(--wb-color-text-secondary))]">
+                  <div className="flex min-h-0 flex-1 items-center justify-center text-[13px] text-[rgb(var(--wb-color-text-muted))]">
                     Loading workflow runs…
                   </div>
                 ) : workflowsError ? (
                   <div className="p-4">
                     <div
                       data-testid="workflow-error-banner"
-                      className="rounded-md border border-[rgb(var(--wb-color-status-error)/0.28)] bg-[rgb(var(--wb-color-status-error)/0.1)] px-3 py-2 text-sm text-[rgb(var(--wb-color-status-error))]"
+                      className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3.5 py-2.5 text-[13px] text-[rgb(var(--wb-color-status-error))]"
                     >
                       {workflowsError}
                     </div>
                   </div>
                 ) : filteredWorkflows.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-                    <PlatformEmptyState
-                      icon={<Activity size={28} />}
-                      title="No workflow runs match the current filters"
-                      body="Broaden the search or phase filters, or submit a workflow from Pipelines."
-                    />
+                  <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+                    {normalizedSearch || selectedPhases.length > 0 ? (
+                      <PlatformEmptyState
+                        icon={<Activity size={20} />}
+                        title="No runs match these filters"
+                        body={`Clear your search or status filters to view workflow runs in ${props.namespace}.`}
+                        action={
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSearchInput("");
+                              setSelectedPhases([]);
+                            }}
+                          >
+                            <X size={13} />
+                            Clear filters
+                          </Button>
+                        }
+                      />
+                    ) : (
+                      <PlatformEmptyState
+                        icon={<Activity size={20} />}
+                        title="No workflow runs yet"
+                        body={`Execute a workflow from Pipelines to follow its live status and pod logs in ${props.namespace}.`}
+                        action={
+                          props.onOpenPipelines ? (
+                            <Button type="button" size="sm" onClick={props.onOpenPipelines}>
+                              <GitBranch size={13} />
+                              Open Pipelines
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    )}
                   </div>
                 ) : (
-                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-[rgb(var(--wb-color-bg-surface))]">
                     <Table>
-                      <TableHeader className="sticky top-0 z-10 bg-[rgb(var(--wb-color-bg-surface))]">
-                        <TableRow className="hover:bg-transparent">
-                          <TableHead>Name</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Namespace</TableHead>
-                          <TableHead>Created</TableHead>
+                      <TableHeader className="sticky top-0 z-10">
+                        <TableRow className="h-9 hover:bg-transparent">
+                          <TableHead>
+                            <span className="inline-flex items-center gap-1.5">
+                              <GitBranch size={12} className="text-[rgb(var(--wb-color-text-muted))]" />
+                              Name
+                            </span>
+                          </TableHead>
+                          <TableHead>
+                            <span className="inline-flex items-center gap-1.5">
+                              <Tag size={12} className="text-[rgb(var(--wb-color-text-muted))]" />
+                              Status
+                            </span>
+                          </TableHead>
+                          <TableHead>
+                            <span className="inline-flex items-center gap-1.5">
+                              <Layers size={12} className="text-[rgb(var(--wb-color-text-muted))]" />
+                              Namespace
+                            </span>
+                          </TableHead>
+                          <TableHead>
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock size={12} className="text-[rgb(var(--wb-color-text-muted))]" />
+                              Created
+                            </span>
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -593,12 +710,12 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                             className="cursor-pointer"
                             onClick={() => setSelectedWorkflowName(workflow.metadata.name)}
                           >
-                            <TableCell className="max-w-[20rem] truncate font-medium">
+                            <TableCell className="max-w-[24rem] truncate font-medium">
                               <button
                                 type="button"
                                 aria-label={`Inspect workflow ${workflow.metadata.name}`}
                                 aria-pressed={selectedWorkflowName === workflow.metadata.name}
-                                className="max-w-full truncate rounded-sm text-left outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
+                                className="max-w-full truncate rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   setSelectedWorkflowName(workflow.metadata.name);
@@ -608,14 +725,16 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                               </button>
                             </TableCell>
                             <TableCell>
-                              <PlatformStatusBadge tone={getStatusTone(workflow.status?.phase)}>
+                              <PlatformStatusBadge dot tone={getStatusTone(workflow.status?.phase)}>
                                 {workflow.status?.phase || "Unknown"}
                               </PlatformStatusBadge>
                             </TableCell>
-                            <TableCell className="text-[rgb(var(--wb-color-text-secondary))]">
-                              {workflow.metadata.namespace}
+                            <TableCell>
+                              <span className="inline-flex items-center rounded-[6px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-1.5 py-0.5 font-mono text-[11.5px] text-[rgb(var(--wb-color-text-secondary))]">
+                                {workflow.metadata.namespace}
+                              </span>
                             </TableCell>
-                            <TableCell className="text-[rgb(var(--wb-color-text-secondary))]">
+                            <TableCell className="tabular-nums text-[rgb(var(--wb-color-text-secondary))]">
                               {formatRelativeTime(workflow.metadata.creationTimestamp)}
                             </TableCell>
                           </TableRow>
@@ -628,7 +747,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
 
               {selectedWorkflow ? (
                 <PlatformInspectorFrame
-                  tabs={[{ id: "overview", label: "Run detail", icon: <Activity size={14} /> }]}
+                  tabs={[{ id: "overview", label: "Run detail", icon: <Activity size={13} /> }]}
                   activeTab="overview"
                   onTabChange={() => undefined}
                   onClose={() => setSelectedWorkflowName(null)}
@@ -650,13 +769,13 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     outputUri={getWorkflowOutputUri(selectedWorkflow)}
                     canViewLogs={runtime.shell.permissions.canViewLogs}
                     actions={
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                           type="button"
                           size="sm"
                           onClick={() => void handleResubmitWorkflow(selectedWorkflow)}
                         >
-                          <Play size={14} fill="currentColor" />
+                          <Play size={12} fill="currentColor" />
                           Resubmit
                         </Button>
                         <Button
@@ -699,9 +818,9 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                               },
                             })
                           }
-                          className="text-[rgb(var(--wb-color-status-error))]"
+                          className="text-[rgb(var(--wb-color-status-error))] hover:border-[rgb(var(--wb-color-status-error)/0.45)] hover:bg-[rgb(var(--wb-color-status-error)/0.06)] hover:text-[rgb(var(--wb-color-status-error))]"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={12} />
                           Delete
                         </Button>
                         {canOpenNativeArgoUi ? (
@@ -710,10 +829,10 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                             href={createArgoWorkflowHref(selectedWorkflow)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.9)] px-2.5 text-sm font-semibold text-[rgb(var(--wb-color-text-secondary))]"
+                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-2.5 text-xs font-medium text-[rgb(var(--wb-color-text-primary))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-border-strong))]"
                           >
                             Open in Argo
-                            <ArrowUpRight size={14} />
+                            <ArrowUpRight size={12} />
                           </a>
                         ) : null}
                       </div>
@@ -726,25 +845,38 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
             <div className="flex min-h-0 flex-1 overflow-hidden">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {templatesLoading ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-[rgb(var(--wb-color-text-secondary))]">
+                  <div className="flex min-h-0 flex-1 items-center justify-center text-[13px] text-[rgb(var(--wb-color-text-muted))]">
                     Loading templates…
                   </div>
                 ) : templatesError ? (
-                  <div className="p-4 text-sm text-[rgb(var(--wb-color-status-error))]">{templatesError}</div>
+                  <div className="p-4 text-[13px] text-[rgb(var(--wb-color-status-error))]">{templatesError}</div>
                 ) : workflowTemplates.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+                  <div className="flex min-h-0 flex-1 items-center justify-center p-6">
                     <PlatformEmptyState
-                      icon={<FolderCog size={28} />}
+                      icon={<FolderCog size={20} />}
                       title="No workflow templates yet"
-                      body="Publish one from Pipelines or create a new namespaced template in the side panel."
+                      body="Publish a workflow from Pipelines or create a template from the YAML panel on the right."
+                      action={
+                        props.onOpenPipelines ? (
+                          <Button type="button" size="sm" variant="outline" onClick={props.onOpenPipelines}>
+                            <GitBranch size={13} />
+                            Open Pipelines
+                          </Button>
+                        ) : undefined
+                      }
                     />
                   </div>
                 ) : (
-                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-[rgb(var(--wb-color-bg-surface))]">
                     <Table>
-                      <TableHeader className="sticky top-0 z-10 bg-[rgb(var(--wb-color-bg-surface))]">
-                        <TableRow className="hover:bg-transparent">
-                          <TableHead>Name</TableHead>
+                      <TableHeader className="sticky top-0 z-10">
+                        <TableRow className="h-9 hover:bg-transparent">
+                          <TableHead>
+                            <span className="inline-flex items-center gap-1.5">
+                              <FolderCog size={12} className="text-[rgb(var(--wb-color-text-muted))]" />
+                              Name
+                            </span>
+                          </TableHead>
                           <TableHead>Entrypoint</TableHead>
                           <TableHead className="w-28">Actions</TableHead>
                         </TableRow>
@@ -764,7 +896,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                                 type="button"
                                 aria-label={`Select template ${template.metadata.name}`}
                                 aria-pressed={selectedTemplateName === template.metadata.name}
-                                className="rounded-sm text-left outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
+                                className="rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   setSelectedTemplateName(template.metadata.name);
@@ -773,8 +905,10 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                                 {template.metadata.name}
                               </button>
                             </TableCell>
-                            <TableCell className="text-[rgb(var(--wb-color-text-secondary))]">
-                              {template.spec.entrypoint || "main"}
+                            <TableCell>
+                              <span className="inline-flex items-center rounded-[6px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-1.5 py-0.5 font-mono text-[11.5px] text-[rgb(var(--wb-color-text-secondary))]">
+                                {template.spec.entrypoint || "main"}
+                              </span>
                             </TableCell>
                             <TableCell>
                               <Button
@@ -787,7 +921,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                                   void handleTemplateRun(template.metadata.name);
                                 }}
                               >
-                                <Play size={13} fill="currentColor" />
+                                <Play size={12} fill="currentColor" />
                                 Run
                               </Button>
                             </TableCell>
@@ -801,7 +935,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
 
               {canManageWorkflowTemplates ? (
                 <PlatformInspectorFrame
-                  tabs={[{ id: "edit", label: selectedTemplate ? "Edit template" : "New template", icon: <FolderCog size={14} /> }]}
+                  tabs={[{ id: "edit", label: selectedTemplate ? "Edit template" : "New template", icon: <FolderCog size={13} /> }]}
                   activeTab="edit"
                   onTabChange={() => undefined}
                   onClose={() => {
@@ -810,11 +944,11 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                   }}
                   width="min(100%, 32rem)"
                 >
-                  <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+                  <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
                     {templateActionError ? resourcePanelError(templateActionError) : null}
-                    <div className="grid grid-cols-1 gap-3">
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[rgb(var(--wb-color-text-muted))]">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="space-y-1.5">
+                        <span className="block text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))]">
                           Name
                         </span>
                         <input
@@ -828,8 +962,8 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                           className={textInputClass}
                         />
                       </label>
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[rgb(var(--wb-color-text-muted))]">
+                      <label className="space-y-1.5">
+                        <span className="block text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))]">
                           Entrypoint
                         </span>
                         <input
@@ -844,7 +978,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         />
                       </label>
                     </div>
-                    <div className="min-h-[22rem] flex-1 overflow-hidden rounded-md border border-[rgb(var(--wb-color-border-subtle)/0.7)]">
+                    <div className="min-h-[22rem] flex-1 overflow-hidden rounded-xl border border-[rgb(var(--wb-color-border-subtle))]">
                       <YamlDocumentEditor
                         title="Template YAML"
                         value={templateYaml}
@@ -859,9 +993,9 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         compact
                       />
                     </div>
-                    <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-subtle)/0.56)] pt-3">
+                    <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
                       <Button type="button" size="sm" onClick={() => void handleTemplateSave()}>
-                        <Save size={14} />
+                        <Save size={13} />
                         {selectedTemplate ? "Save" : "Create"}
                       </Button>
                       <Button
@@ -871,7 +1005,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         onClick={() => void handleTemplateRun(templateDraft.metadata.name)}
                         disabled={!templateDraft.metadata.name}
                       >
-                        <Play size={14} fill="currentColor" />
+                        <Play size={12} fill="currentColor" />
                         Run
                       </Button>
                       {selectedTemplate ? (
@@ -879,7 +1013,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="text-[rgb(var(--wb-color-status-error))]"
+                          className="text-[rgb(var(--wb-color-status-error))] hover:border-[rgb(var(--wb-color-status-error)/0.45)] hover:bg-[rgb(var(--wb-color-status-error)/0.06)] hover:text-[rgb(var(--wb-color-status-error))]"
                           onClick={() =>
                             openConfirmation({
                               title: "Delete workflow template?",
@@ -899,7 +1033,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                             })
                           }
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={12} />
                           Delete
                         </Button>
                       ) : null}
@@ -907,9 +1041,9 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                   </div>
                 </PlatformInspectorFrame>
               ) : (
-                <div className="flex w-[22rem] shrink-0 items-center border-l border-[rgb(var(--wb-color-border-subtle)/0.65)] p-4">
+                <div className="flex w-[22rem] shrink-0 items-center border-l border-[rgb(var(--wb-color-border-hairline))] p-4">
                   <PlatformEmptyState
-                    icon={<ShieldAlert size={28} />}
+                    icon={<ShieldAlert size={20} />}
                     title="Template editing restricted"
                     body="The platform has disabled template authoring for the current role."
                   />
