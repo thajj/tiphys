@@ -520,7 +520,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         type="button"
                         aria-label="Clear run search"
                         onClick={() => setSearchInput("")}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]"
                       >
                         <X size={12} />
                       </button>
@@ -577,6 +577,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         <button
                           key={phase}
                           type="button"
+                          aria-pressed={active}
                           data-testid={`workflow-phase-filter-${phase}`}
                           onClick={() =>
                             setSelectedPhases((previous) =>
@@ -586,7 +587,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                             )
                           }
                           className={cn(
-                            "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors",
+                            "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]",
                             active
                               ? "border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]"
                               : "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-secondary))] hover:border-[rgb(var(--wb-color-border-strong))] hover:text-[rgb(var(--wb-color-text-primary))]",

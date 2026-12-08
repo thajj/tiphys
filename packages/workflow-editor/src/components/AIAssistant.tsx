@@ -31,7 +31,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ onGenerate }) => {
   const canUseAI = getWorkflowRuntime().shell.featureFlags.aiAssistant && getWorkflowRuntime().shell.permissions.canUseAI;
 
   const handleGenerate = async () => {
-    if (!prompt.trim() || !canUseAI) return;
+    if (loading || !prompt.trim() || !canUseAI) return;
 
     setLoading(true);
     setError(null);
@@ -96,7 +96,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ onGenerate }) => {
                   type="button"
                   disabled={!canUseAI || loading}
                   onClick={() => setPrompt(example.prompt)}
-                  className="group rounded-lg border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-3 py-2 text-left transition-colors hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="group rounded-lg border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-3 py-2 text-left transition-colors hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="block text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))]">
                     {example.title}

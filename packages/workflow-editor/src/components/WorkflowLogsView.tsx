@@ -11,7 +11,7 @@ export function WorkflowLogsView(props: {
 }) {
   if (!props.canViewLogs) {
     return (
-      <div className={props.compact ? "h-full p-3" : "flex h-full items-center justify-center p-6"}>
+      <div className={props.compact ? "flex h-full items-center justify-center p-3" : "flex h-full items-center justify-center p-6"}>
         <div className="w-full max-w-md">
           <PlatformEmptyState
             icon={<Terminal size={20} />}
@@ -25,15 +25,15 @@ export function WorkflowLogsView(props: {
 
   if (!props.logs) {
     return (
-      <div className={props.compact ? "h-full p-3" : "flex h-full items-center justify-center p-6"}>
+      <div className={props.compact ? "flex h-full items-center justify-center p-3" : "flex h-full items-center justify-center p-6"}>
         <div className="w-full max-w-md">
           <PlatformEmptyState
             icon={<Terminal size={20} />}
             title="No execution logs yet"
             body={
-              props.hasSteps
-                ? "Run a dry run to simulate steps locally, or execute on Argo to stream output here."
-                : "Add steps in the editor, then run a dry run or submit to Argo to stream output here."
+              props.hasSteps === false
+                ? "Add steps in the editor, then run a dry run or submit to Argo to stream output here."
+                : "Run a dry run to simulate steps locally, or execute on Argo to stream output here."
             }
             action={
               props.onRunDryRun || props.onBackToEditor ? (
