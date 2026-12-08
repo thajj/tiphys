@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import type { AppNode, FlowNodeData, NameValue, ContainerConfig, Artifact } from '@tiphys/workflow-domain';
-import { Settings, Trash2, Plus, X, Cpu, HardDrive, Split, Repeat, ArrowRightCircle, Layers, Code, FolderOpen, Package, Cloud, Zap, Calendar, Sparkles, Loader2, ChevronDown, ChevronUp, Maximize2, RefreshCw, Lock } from 'lucide-react';
+import { Trash2, Plus, X, Cpu, HardDrive, Split, Repeat, ArrowRightCircle, Layers, Code, FolderOpen, Package, Cloud, Zap, Calendar, Sparkles, Loader2, ChevronDown, ChevronUp, Maximize2, RefreshCw, Lock } from 'lucide-react';
 import { geminiService } from '../services/geminiService';
 import Editor from '@monaco-editor/react';
 import { getWorkflowRuntime } from '../platform/runtime';
@@ -424,7 +424,11 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ selectedNode, onChang
       </div>
 
       <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-3.5 py-2">
-        <div className="flex items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5">
+        <div
+          role="tablist"
+          aria-label="Step configuration"
+          className="flex items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5"
+        >
             {([
               ['props', 'Properties', 'Properties'],
               ['logic', 'Logic', 'Flow Logic'],
@@ -434,9 +438,11 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ selectedNode, onChang
               <button
                 key={tabKey}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tabKey}
                 onClick={() => setActiveTab(tabKey)}
                 title={tabTitle}
-                className={`flex h-6 flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 ${
+                className={`flex h-6 flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))] ${
                   activeTab === tabKey
                     ? 'bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control'
                     : 'text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]'

@@ -69,14 +69,18 @@ const DataEdge: React.FC<EdgeProps> = ({
           onMouseLeave={() => setIsHovered(false)}
         >
           <div
-            className="flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] px-1.5 py-0.5 font-medium text-[rgb(var(--wb-node-blue-fg))] wb-shadow-control transition-colors duration-150"
+            className="rounded-[7px] bg-[rgb(var(--wb-color-bg-surface))] wb-shadow-control"
             style={{
               opacity: (style as React.CSSProperties).opacity ?? 1,
             }}
-            title="Artifact Data Transfer"
           >
-            <Database size={10} />
-            <ArrowRight size={8} />
+            <div
+              className="flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] px-1.5 py-0.5 font-medium text-[rgb(var(--wb-node-blue-fg))] transition-colors duration-150"
+              title="Artifact Data Transfer"
+            >
+              <Database size={10} />
+              <ArrowRight size={8} />
+            </div>
           </div>
           {isActive && deleteEdge && (
             <button

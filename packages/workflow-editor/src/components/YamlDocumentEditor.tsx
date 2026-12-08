@@ -207,11 +207,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
         : "success";
 
   return (
-    <div
-      className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))] ${
-        props.compact ? "" : ""
-      }`}
-    >
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]">
       <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
