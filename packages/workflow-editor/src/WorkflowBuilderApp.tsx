@@ -193,6 +193,7 @@ const getBrandAssetUrl = (basePath: string, assetName: string) =>
 const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: BuilderRenderMode }) => {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const { theme, setTheme, toggleTheme } = usePlatformTheme();
   const runtime = getWorkflowRuntime();
@@ -815,17 +816,19 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       pushHistory(nodes, nextEdges);
   }, [shell.permissions.canEditWorkflow, edges, nodes, setEdges, pushHistory]);
 
-  const showError = (msg: string) => {
+  const showError = useCallback((msg: string) => {
       setToastTone('error');
       setErrorMsg(msg);
-      setTimeout(() => setErrorMsg(null), 4000);
-  };
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setErrorMsg(null), 4000);
+  }, []);
 
-  const showToast = (msg: string, tone: 'error' | 'success' = 'success') => {
+  const showToast = useCallback((msg: string, tone: 'error' | 'success' = 'success') => {
       setToastTone(tone);
       setErrorMsg(msg);
-      setTimeout(() => setErrorMsg(null), 4000);
-  };
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setErrorMsg(null), 4000);
+  }, []);
 
   // --- Graph Logic & Visualization ---
 
@@ -955,13 +958,14 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
   const getInsertPosition = useCallback(() => {
       if (nodes.length === 0) {
-          return { x: 120, y: 120 };
+          return { x: 300, y: 140 };
       }
       const maxX = Math.max(...nodes.map(n => n.position.x));
+      const maxY = Math.max(...nodes.map(n => n.position.y));
       const lastNode = nodes[nodes.length - 1];
       return {
           x: layoutDirection === 'LR' ? maxX + 280 : lastNode.position.x,
-          y: layoutDirection === 'LR' ? lastNode.position.y : lastNode.position.y + 130,
+          y: layoutDirection === 'LR' ? lastNode.position.y : maxY + 130,
       };
   }, [nodes, layoutDirection]);
 
@@ -1067,14 +1071,17 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       }
 
       // Empty canvas, just add
-      setNodes((nds) => { const res = nds.concat(positionedNodes); pushHistory(res, edges.concat(layouted.edges)); return res; });
-      setEdges((eds) => eds.concat(layouted.edges));
+      const nextNodes = nodes.concat(positionedNodes);
+      const nextEdges = edges.concat(layouted.edges);
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      pushHistory(nextNodes, nextEdges);
       setTimeout(() => {
           updateNodeInternals(positionedNodes.map(n => n.id));
           reactFlowInstance?.fitView({ padding: 0.25, duration: 400 });
       }, 30);
     },
-    [edges, layoutDirection, nodes.length, pushHistory, reactFlowInstance, setEdges, setNodes, shell.namespaceScope, updateNodeInternals, wfMetadata.namespace],
+    [edges, layoutDirection, nodes, pushHistory, reactFlowInstance, setEdges, setNodes, shell.namespaceScope, updateNodeInternals, wfMetadata.namespace],
   );
 
   const insertSingleNode = useCallback(
@@ -1088,15 +1095,13 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
       };
 
-      setNodes((nds) => {
-          const res = nds.concat(newNode);
-          pushHistory(res, edges);
-          return res;
-      });
+      const nextNodes = nodes.concat(newNode);
+      setNodes(nextNodes);
+      pushHistory(nextNodes, edges);
       setSelectedNode(newNode);
       setRightPanelTab('config');
     },
-    [edges, layoutDirection, pushHistory, setNodes],
+    [edges, layoutDirection, nodes, pushHistory, setNodes],
   );
 
   const handleLoadStarterPipeline = useCallback(() => {
@@ -1120,9 +1125,14 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       const reader = new FileReader();
       reader.onload = (ev) => {
           const content = ev.target?.result as string;
-          if (content) {
-              processImport(content, file.name);
+          if (!content || !content.trim()) {
+              showError(`"${file.name}" is empty.`);
+              return;
           }
+          processImport(content, file.name);
+      };
+      reader.onerror = () => {
+          showError(`Could not read "${file.name}".`);
       };
       reader.readAsText(file);
   };
@@ -1708,7 +1718,12 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           />
 
           {/* Canvas (Full-width, full-height, rock solid) */}
-          <div className="wb-grid-surface absolute inset-0 min-h-0 min-w-0" ref={reactFlowWrapper}>
+          <div
+            className="wb-grid-surface absolute inset-0 min-h-0 min-w-0"
+            ref={reactFlowWrapper}
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+          >
               <WorkflowEdgeDeleteContext.Provider value={shell.permissions.canEditWorkflow ? deleteEdge : null}>
               <ReactFlow
                   nodes={visibleNodes}
@@ -1732,8 +1747,6 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
                   }}
                   onInit={setReactFlowInstance}
-                  onDrop={onDrop}
-                  onDragOver={onDragOver}
                   onNodeClick={onNodeClick}
                   onPaneClick={onPaneClick}
                   nodeTypes={nodeTypes}
@@ -1861,7 +1874,8 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               {showStarterHint && nodes.length > 0 ? (
                 <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
                   <div
-                    role="status"
+                    role="region"
+                    aria-label="Starter pipeline next steps"
                     data-testid="starter-next-steps"
                     className="pointer-events-auto flex items-center gap-1.5 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] py-1 pl-3 pr-1.5 text-[12.5px] wb-shadow-popover backdrop-blur-sm"
                   >

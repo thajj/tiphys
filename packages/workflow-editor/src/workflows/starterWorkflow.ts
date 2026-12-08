@@ -11,7 +11,7 @@ export function buildStarterWorkflowYaml(namespace: string): string {
 kind: Workflow
 metadata:
   generateName: hello-pipeline-
-  namespace: ${safeNamespace}
+  namespace: ${JSON.stringify(safeNamespace)}
 spec:
   entrypoint: main
   activeDeadlineSeconds: 120

@@ -21,6 +21,7 @@ import {
   type WorkflowsApiClient,
 } from "./platform/runtime";
 import { WorkflowBuilderApp, WorkflowBuilderPreviewApp } from "./WorkflowBuilderApp";
+import { createStarterWorkflow } from "./workflows/starterWorkflow";
 
 function createShell(overrides: Partial<WorkflowBuilderProps> = {}): WorkflowBuilderProps {
   return {
@@ -145,6 +146,9 @@ describe("WorkflowBuilder shell alignment", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    try {
+      localStorage.clear();
+    } catch { /* localStorage may be mocked to throw in storage-blocked tests */ }
   });
 
   it("orders slow autosaves and only marks the latest edit as saved", async () => {
@@ -890,5 +894,13 @@ spec:
       to: "pipelines",
       source: "workspace",
     });
+  });
+
+  it("safely serializes special-character namespaces in the starter workflow", () => {
+    const parsed = createStarterWorkflow('team: dev #1');
+    expect(parsed).not.toBeNull();
+    expect(parsed!.metadata.namespace).toBe('team: dev #1');
+    expect(parsed!.nodes).toHaveLength(4);
+    expect(createStarterWorkflow("   ")!.metadata.namespace).toBe("default");
   });
 });

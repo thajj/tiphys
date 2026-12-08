@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Box, FileJson, Globe, Layers, Database, PauseCircle, Split,
   Repeat, Search, LayoutTemplate, Plus,
@@ -77,11 +77,12 @@ const NodeCard: React.FC<{
   const colorClass = getNodeIconTone(item.toneKey || item.data?.type || type);
   const dragPayload = payload ?? item.data;
   const clickable = canEdit && Boolean(onAdd);
+  const draggingRef = useRef(false);
 
   return (
     <div
       className={cn(
-        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)]',
+        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]',
         canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default opacity-65',
         cardChromeClass,
       )}
@@ -89,8 +90,18 @@ const NodeCard: React.FC<{
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       aria-label={clickable ? `Add ${item.label} step` : undefined}
-      onDragStart={e => canEdit && onDragStart(e, type, dragPayload)}
-      onClick={() => clickable && onAdd?.(dragPayload)}
+      onDragStart={e => {
+        if (!canEdit) return;
+        draggingRef.current = true;
+        onDragStart(e, type, dragPayload);
+      }}
+      onDragEnd={() => {
+        draggingRef.current = false;
+      }}
+      onClick={() => {
+        if (!clickable || draggingRef.current) return;
+        onAdd?.(dragPayload);
+      }}
       onKeyDown={e => {
         if (!clickable) return;
         if (e.key === 'Enter' || e.key === ' ') {
@@ -127,11 +138,12 @@ const PatternCard: React.FC<{
 }> = ({ item, canEdit, onAdd }) => {
   const patternPayload = { ...item.payload, name: item.label };
   const clickable = canEdit && Boolean(onAdd);
+  const draggingRef = useRef(false);
 
   return (
     <div
       className={cn(
-        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)]',
+        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]',
         canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default opacity-65',
         cardChromeClass,
       )}
@@ -139,8 +151,18 @@ const PatternCard: React.FC<{
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       aria-label={clickable ? `Add ${item.label} pattern` : undefined}
-      onDragStart={e => canEdit && onDragStart(e, 'pattern', patternPayload)}
-      onClick={() => clickable && onAdd?.(patternPayload)}
+      onDragStart={e => {
+        if (!canEdit) return;
+        draggingRef.current = true;
+        onDragStart(e, 'pattern', patternPayload);
+      }}
+      onDragEnd={() => {
+        draggingRef.current = false;
+      }}
+      onClick={() => {
+        if (!clickable || draggingRef.current) return;
+        onAdd?.(patternPayload);
+      }}
       onKeyDown={e => {
         if (!clickable) return;
         if (e.key === 'Enter' || e.key === ' ') {
@@ -180,11 +202,12 @@ const TemplateCard: React.FC<{
   // Pass the full raw template so onDrop can expand it into individual nodes
   const payload = { name, namespace: ns, rawTemplate: tmpl };
   const clickable = canEdit && Boolean(onAdd);
+  const draggingRef = useRef(false);
 
   return (
     <div
       className={cn(
-        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)]',
+        'group flex items-center gap-2.5 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]',
         canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default opacity-65',
         cardChromeClass,
       )}
@@ -192,8 +215,18 @@ const TemplateCard: React.FC<{
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       aria-label={clickable ? `Add template ${name}` : undefined}
-      onDragStart={e => canEdit && onDragStart(e, 'workflow-template', payload)}
-      onClick={() => clickable && onAdd?.(payload)}
+      onDragStart={e => {
+        if (!canEdit) return;
+        draggingRef.current = true;
+        onDragStart(e, 'workflow-template', payload);
+      }}
+      onDragEnd={() => {
+        draggingRef.current = false;
+      }}
+      onClick={() => {
+        if (!clickable || draggingRef.current) return;
+        onAdd?.(payload);
+      }}
       onKeyDown={e => {
         if (!clickable) return;
         if (e.key === 'Enter' || e.key === ' ') {
@@ -201,7 +234,11 @@ const TemplateCard: React.FC<{
           onAdd?.(payload);
         }
       }}
-      title={`${name} (${ns}) — Click or drag to expand ${ct} step${ct !== 1 ? 's' : ''}`}
+      title={
+        clickable
+          ? `${name} (${ns}) — Click or drag to expand ${ct} step${ct !== 1 ? 's' : ''}`
+          : `${name} (${ns}) — ${ct} step${ct !== 1 ? 's' : ''}`
+      }
     >
       <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] text-[rgb(var(--wb-node-green-fg))]">
         <FileCode2 size={13} />
@@ -227,12 +264,11 @@ const Sidebar: React.FC<SidebarProps> = ({
   const [internalOpen, setInternalOpen] = useState(false);
   const panelOpen = open ?? internalOpen;
   const setPanelOpen = useCallback((next: boolean) => {
-    if (onOpenChange) {
-      onOpenChange(next);
-    } else {
+    if (open === undefined) {
       setInternalOpen(next);
     }
-  }, [onOpenChange]);
+    onOpenChange?.(next);
+  }, [open, onOpenChange]);
   const [activeTab, setActiveTab] = useState<'library' | 'templates'>('library');
   const [search, setSearch] = useState('');
 
@@ -344,6 +380,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[rgb(var(--wb-color-text-muted))]" />
               <input
                 type="text"
+                aria-label={activeTab === 'library' ? 'Search steps' : 'Filter templates'}
                 placeholder={activeTab === 'library' ? 'Search steps…' : 'Filter templates…'}
                 className={cn(searchInputClass, activeTab === 'templates' && 'pr-12')}
                 value={search}
