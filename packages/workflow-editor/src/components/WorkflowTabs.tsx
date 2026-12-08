@@ -44,8 +44,8 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
   };
 
   return (
-    <div className="flex h-9 items-center gap-2 px-2">
-      <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+    <div className="flex h-9 items-center gap-2 bg-[rgb(var(--wb-color-bg-sidebar))] px-3">
+      <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
         {sessions.map((session) => {
           const isActive = session.id === activeSessionId;
           const isEditing = editingId === session.id;
@@ -66,13 +66,21 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
                 }
               }}
               className={cn(
-                'flex h-7 min-w-28 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.45)]',
+                'flex h-[26px] min-w-24 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.35)]',
                 isActive
-                  ? 'bg-[rgb(var(--wb-color-bg-surface-active))] text-[rgb(var(--wb-color-text-primary))]'
-                  : 'text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]',
+                  ? 'border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control'
+                  : 'border-transparent text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]',
               )}
             >
-              <FileCode size={14} className="shrink-0" />
+              <FileCode
+                size={13}
+                className={cn(
+                  'shrink-0',
+                  isActive
+                    ? 'text-[rgb(var(--wb-color-accent-primary))]'
+                    : 'text-[rgb(var(--wb-color-text-muted))]',
+                )}
+              />
               {isEditing ? (
                 <input
                   ref={inputRef}
@@ -81,7 +89,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
                   onBlur={saveEdit}
                   onKeyDown={handleKeyDown}
                   onClick={(event) => event.stopPropagation()}
-                  className="min-w-[120px] rounded-lg border border-[rgb(var(--wb-color-border-subtle)/0.9)] bg-[rgb(var(--wb-color-bg-base))] px-2 py-1 text-sm text-[rgb(var(--wb-color-text-primary))] focus:border-[rgb(var(--wb-color-accent-primary))] focus:outline-none"
+                  className="h-5 min-w-[110px] rounded-[5px] border border-[rgb(var(--wb-color-accent-primary))] bg-[rgb(var(--wb-color-bg-surface))] px-1.5 text-[12px] text-[rgb(var(--wb-color-text-primary))] focus:outline-none"
                 />
               ) : (
                 <span className="truncate">{session.name || 'Untitled'}</span>
@@ -99,9 +107,9 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
               size="icon-sm"
               aria-label="Close current workflow"
               onClick={(event) => onClose(activeSessionId, event)}
-              className="hover:bg-[rgb(var(--wb-color-status-error)/0.12)] hover:text-[rgb(var(--wb-color-status-error))]"
+              className="hover:bg-[rgb(var(--wb-color-status-error)/0.1)] hover:text-[rgb(var(--wb-color-status-error))]"
             >
-              <X size={14} />
+              <X size={13} />
             </Button>
           </Tooltip>
         )}
@@ -114,7 +122,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
               title="Duplicate"
               onClick={onDuplicate}
             >
-              <Copy size={15} />
+              <Copy size={13} />
             </Button>
           </Tooltip>
         ) : null}
@@ -126,7 +134,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
             title="New Workflow"
             onClick={onAdd}
           >
-            <Plus size={16} />
+            <Plus size={14} />
           </Button>
         </Tooltip>
       </div>

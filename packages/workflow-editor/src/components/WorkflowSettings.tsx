@@ -18,8 +18,8 @@ const parseOptionalNumber = (value: string) => {
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
-const sectionClassName = 'grid gap-4';
-const sectionTitleClassName = 'text-sm font-semibold text-[rgb(var(--wb-color-text-primary))]';
+const sectionClassName = 'grid gap-3.5';
+const sectionTitleClassName = 'text-[13px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]';
 
 const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, metadata, spec, onSave }) => {
   const [localMeta, setLocalMeta] = useState(metadata);
@@ -60,11 +60,11 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
       open={isOpen}
       onClose={onClose}
       fullScreenOnMobile
-      className="w-[min(100%,48rem)] max-h-[min(92vh,960px)] max-md:max-h-none"
+      className="w-[min(100%,42rem)] max-h-[min(90vh,900px)] max-md:max-h-none"
       contentClassName="p-0"
       title={
-        <span className="flex items-center gap-3">
-          <SettingsIcon size={18} />
+        <span className="flex items-center gap-2">
+          <SettingsIcon size={16} className="text-[rgb(var(--wb-color-text-secondary))]" />
           Workflow Settings
         </span>
       }
@@ -74,7 +74,7 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
             Cancel
           </Button>
           <Button onClick={handleSave}>
-            <Save size={16} />
+            <Save size={14} />
             Save Changes
           </Button>
         </>
@@ -82,7 +82,7 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
     >
       <div
         role="tablist"
-        className="flex gap-1 overflow-x-auto border-b border-[rgb(var(--wb-color-border-subtle)/0.8)] px-4"
+        className="flex gap-1 overflow-x-auto border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.value;
@@ -94,20 +94,23 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.value)}
               className={cn(
-                'flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.45)]',
+                'relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-[13px] font-medium tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.35)]',
                 isActive
-                  ? 'border-[rgb(var(--wb-color-accent-primary))] text-[rgb(var(--wb-color-accent-primary))]'
-                  : 'border-transparent text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]',
+                  ? 'text-[rgb(var(--wb-color-text-primary))]'
+                  : 'text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]',
               )}
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {isActive ? (
+                <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[rgb(var(--wb-color-text-primary))]" />
+              ) : null}
             </button>
           );
         })}
       </div>
 
-      <div className="px-5 py-6">
+      <div className="px-5 py-5">
         {activeTab === 'basic' && (
           <div className="flex flex-col gap-6">
             <section className={sectionClassName}>
