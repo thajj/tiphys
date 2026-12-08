@@ -37,7 +37,7 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
   return (
     <tr
       className={cn(
-        "h-10 border-b border-[rgb(var(--wb-color-border-hairline))] transition-colors hover:bg-[rgb(var(--wb-color-bg-base))] data-[state=selected]:bg-[rgb(var(--wb-color-accent-primary)/0.07)]",
+        "h-10 border-b border-[rgb(var(--wb-color-border-hairline))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] data-[state=selected]:bg-[rgb(var(--wb-color-accent-primary)/0.07)]",
         className,
       )}
       {...props}
