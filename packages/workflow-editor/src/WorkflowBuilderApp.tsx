@@ -68,13 +68,15 @@ import {
   sendBrowserNotification,
 } from './platform/notificationPreferences';
 import { yamlModelPaths } from './yaml/monacoYaml';
+import { createStarterWorkflow } from './workflows/starterWorkflow';
 import * as jsYaml from 'js-yaml';
 import {
   Activity,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Columns,
+  FileUp,
   GitBranch,
   GitMerge,
   Layers,
@@ -84,6 +86,7 @@ import {
   PanelBottom,
   PanelRight,
   Play,
+  Plus,
   RefreshCw,
   Settings,
   Sparkles,
@@ -94,6 +97,7 @@ import {
   Undo,
   Redo,
   User,
+  X,
   XCircle,
 } from 'lucide-react';
 
@@ -219,11 +223,6 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           body: 'Workflow deployment is disabled by the platform for this role or environment. Dry-run and validation remain available.',
           tone: 'info' as const,
       } : null,
-      !canUseAI ? {
-          title: 'AI disabled',
-          body: 'AI-assisted generation and analysis are routed through the platform gateway and are currently disabled for this role or environment.',
-          tone: 'info' as const,
-      } : null,
   ].filter(Boolean) as { title: string; body: string; tone: 'info' | 'warning' }[];
   const [experiencePreferences, setExperiencePreferences] = useState<ExperiencePreferences>(() =>
     readExperiencePreferences(),
@@ -261,10 +260,30 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
   // --- UI State ---
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showStarterHint, setShowStarterHint] = useState(false);
+  const yamlFileInputRef = useRef<HTMLInputElement>(null);
+  const starterHintStorageKey = `tiphys-starter-hint-dismissed:v1:${shell.workspaceId}:${shell.projectId}`;
+  const isStarterHintDismissed = useCallback(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(starterHintStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  }, [starterHintStorageKey]);
+  const dismissStarterHint = useCallback((persist = true) => {
+    setShowStarterHint(false);
+    if (!persist || typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(starterHintStorageKey, 'true');
+    } catch { /* Onboarding state stays in memory when browser storage is blocked. */ }
+  }, [starterHintStorageKey]);
   const [workflowStatus, setWorkflowStatus] = useState<string>('Ready');
   const [isRunInProgress, setIsRunInProgress] = useState(false);
   const [logs, setLogs] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastTone, setToastTone] = useState<'error' | 'success'>('error');
   const [rightPanelTab, setRightPanelTab] = useState<'config' | 'yaml' | 'ai' | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(
     experiencePreferences.preferredPipelineView,
@@ -421,6 +440,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       setHistory([{ nodes: session.nodes, edges: session.edges }]);
       setHistoryIndex(0);
       setSelectedNode(null);
+      setShowStarterHint(false);
   };
 
   useEffect(() => {
@@ -796,6 +816,13 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   }, [shell.permissions.canEditWorkflow, edges, nodes, setEdges, pushHistory]);
 
   const showError = (msg: string) => {
+      setToastTone('error');
+      setErrorMsg(msg);
+      setTimeout(() => setErrorMsg(null), 4000);
+  };
+
+  const showToast = (msg: string, tone: 'error' | 'success' = 'success') => {
+      setToastTone(tone);
       setErrorMsg(msg);
       setTimeout(() => setErrorMsg(null), 4000);
   };
@@ -806,8 +833,13 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     setNodes(nds => nds.map(n => ({ ...n, style: { ...n.style, opacity: 1 } })));
     setEdges(eds => eds.map(e => ({
         ...e,
-        style: { ...e.style, stroke: e.type === 'data' ? '#2563eb' : '#9c9ca3', strokeWidth: e.type === 'data' ? 2 : 1.5 },
-        animated: true
+        style: {
+          ...e.style,
+          stroke: e.type === 'data' ? 'rgb(var(--wb-color-accent-primary))' : 'rgb(var(--wb-color-border-strong))',
+          strokeWidth: e.type === 'data' ? 1.75 : 1.5,
+          opacity: 1,
+        },
+        animated: false,
     })));
   };
 
@@ -838,16 +870,16 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           ...n,
           style: {
               ...n.style,
-              opacity: relevantNodeIds.has(n.id) ? 1 : 0.2,
-              transition: 'opacity 0.3s ease'
+              opacity: relevantNodeIds.has(n.id) ? 1 : 0.35,
+              transition: 'opacity 0.2s ease'
           }
       })));
       setEdges(eds => eds.map(e => {
           const isAncestorEdge = ancestors.has(e.source) && (ancestors.has(e.target) || e.target === nodeId);
           const isDescendantEdge = (descendants.has(e.source) || e.source === nodeId) && descendants.has(e.target);
-          if (isAncestorEdge) return { ...e, style: { stroke: '#f59e0b', strokeWidth: 3 }, animated: true, zIndex: 10 };
-          if (isDescendantEdge) return { ...e, style: { stroke: '#2563eb', strokeWidth: 3 }, animated: true, zIndex: 10 };
-          return { ...e, style: { stroke: '#e2e8f0', strokeWidth: 1, opacity: 0.2 }, animated: false, zIndex: 0 };
+          if (isAncestorEdge) return { ...e, style: { stroke: 'rgb(var(--wb-color-accent-primary) / 0.72)', strokeWidth: 2, opacity: 1 }, animated: false, zIndex: 10 };
+          if (isDescendantEdge) return { ...e, style: { stroke: 'rgb(var(--wb-color-accent-primary))', strokeWidth: 2, opacity: 1 }, animated: false, zIndex: 10 };
+          return { ...e, style: { stroke: 'rgb(var(--wb-color-border-subtle))', strokeWidth: 1.25, opacity: 0.35 }, animated: false, zIndex: 0 };
       }));
   };
 
@@ -897,8 +929,8 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
         const next = addEdge({
           ...params,
           type: 'smoothstep',
-          animated: true,
-          markerEnd: { type: MarkerType.ArrowClosed },
+          animated: false,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
         }, eds);
         pushHistory(nodes, next);
         return next;
@@ -921,132 +953,132 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     event.dataTransfer.dropEffect = 'move';
   }, []);
 
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      // Only handle sidebar drops here. Global file drops are handled by window listener
-      if (!reactFlowWrapper.current || !reactFlowInstance) return;
+  const getInsertPosition = useCallback(() => {
+      if (nodes.length === 0) {
+          return { x: 120, y: 120 };
+      }
+      const maxX = Math.max(...nodes.map(n => n.position.x));
+      const lastNode = nodes[nodes.length - 1];
+      return {
+          x: layoutDirection === 'LR' ? maxX + 280 : lastNode.position.x,
+          y: layoutDirection === 'LR' ? lastNode.position.y : lastNode.position.y + 130,
+      };
+  }, [nodes, layoutDirection]);
 
-      // If we are dragging files, ignore here (handled globally)
-      if (event.dataTransfer.files.length > 0) return;
+  const insertWorkflowTemplate = useCallback(
+    (payload: { name?: string; rawTemplate: any }, position: { x: number; y: number }) => {
+      try {
+          const yamlStr = jsYaml.dump(payload.rawTemplate);
+          const parsed = parseYamlToWorkflow(yamlStr);
+          if (parsed && parsed.nodes.length > 0) {
+              // Keep the parsed node IDs: the import record that preserves the
+              // template's unmodeled fields is keyed by them.
+              const rawNodes = parsed.nodes.map((n: any) => ({
+                  ...n,
+                  data: { ...n.data, status: 'Pending' },
+                  targetPosition: layoutDirection === 'LR' ? Position.Left : Position.Top,
+                  sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
+              }));
+              const rawEdges = parsed.edges.map((e: any) => ({
+                  ...e,
+                  type: 'smoothstep',
+                  animated: false,
+                  markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }
+              }));
 
-      const type = event.dataTransfer.getData('application/reactflow');
-      const payloadStr = event.dataTransfer.getData('application/payload');
-      if (!type || !payloadStr) return;
-
-      const payload = JSON.parse(payloadStr);
-      const position = reactFlowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-
-      // Handle Remote WorkflowTemplate Drop
-      if (type === 'workflow-template') {
-          try {
-              const yamlStr = jsYaml.dump(payload.rawTemplate);
-              const parsed = parseYamlToWorkflow(yamlStr);
-              if (parsed && parsed.nodes.length > 0) {
-                  // Keep the parsed node IDs: the import record that preserves the
-                  // template's unmodeled fields is keyed by them.
-                  const rawNodes = parsed.nodes.map((n: any) => ({
-                      ...n,
-                      data: { ...n.data, status: 'Pending' },
-                      targetPosition: layoutDirection === 'LR' ? Position.Left : Position.Top,
-                      sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
-                  }));
-                  const rawEdges = parsed.edges.map((e: any) => ({
-                      ...e,
-                      type: 'smoothstep',
-                      animated: true,
-                      markerEnd: { type: MarkerType.ArrowClosed }
-                  }));
-
-                  const layouted = getLayoutedElements(rawNodes, rawEdges, layoutDirection);
-                  const minX = Math.min(...layouted.nodes.map(n => n.position.x));
-                  const minY = Math.min(...layouted.nodes.map(n => n.position.y));
-                  const newNodes = layouted.nodes.map(n => ({
-                      ...n,
-                      position: {
-                          x: position.x + (n.position.x - minX),
-                          y: position.y + (n.position.y - minY),
-                      }
-                  }));
-
-                  if (nodes.length > 0) {
-                      // Use Import Modal UX to ask Replace vs New Tab
-                      setPendingImport({
-                          ...parsed,
-                          nodes: newNodes,
-                          edges: layouted.edges,
-                          fileName: payload.name || 'Remote Template'
-                      });
-                      setShowImportModal(true);
-                      return;
+              const layouted = getLayoutedElements(rawNodes, rawEdges, layoutDirection);
+              const minX = Math.min(...layouted.nodes.map(n => n.position.x));
+              const minY = Math.min(...layouted.nodes.map(n => n.position.y));
+              const newNodes = layouted.nodes.map(n => ({
+                  ...n,
+                  position: {
+                      x: position.x + (n.position.x - minX),
+                      y: position.y + (n.position.y - minY),
                   }
+              }));
 
-                  // Empty canvas: start from the template, keeping its full spec.
-                  replaceActiveWorkflow({ ...parsed, nodes: newNodes, edges: layouted.edges });
-              } else {
-                  showError(`Failed to expand template "${payload.name}". No nodes generated.`);
+              if (nodes.length > 0) {
+                  // Use Import Modal UX to ask Replace vs New Tab
+                  setPendingImport({
+                      ...parsed,
+                      nodes: newNodes,
+                      edges: layouted.edges,
+                      fileName: payload.name || 'Remote Template'
+                  });
+                  setShowImportModal(true);
+                  return;
               }
-          } catch (e: any) {
-              showError(`Could not expand template: ${e.message}`);
+
+              // Empty canvas: start from the template, keeping its full spec.
+              replaceActiveWorkflow({ ...parsed, nodes: newNodes, edges: layouted.edges });
+          } else {
+              showError(`Failed to expand template "${payload.name}". No nodes generated.`);
           }
+      } catch (e: any) {
+          showError(`Could not expand template: ${e.message}`);
+      }
+    },
+    [layoutDirection, nodes.length, replaceActiveWorkflow, showError],
+  );
+
+  const insertPattern = useCallback(
+    (payload: any, position: { x: number; y: number }) => {
+      const rawNodes = payload.nodes.map((n: any) => ({
+          ...n,
+          id: getId(),
+          data: { ...n.data, status: 'Pending' },
+          targetPosition: layoutDirection === 'LR' ? Position.Left : Position.Top,
+          sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
+      }));
+      const idMap: Record<string, string> = {};
+      payload.nodes.forEach((oldN: any, idx: number) => { idMap[oldN.id] = rawNodes[idx].id; });
+      const newEdges = payload.edges.map((e: any) => ({
+          ...e,
+          id: `e${idMap[e.source]}-${idMap[e.target]}`,
+          source: idMap[e.source],
+          target: idMap[e.target],
+          type: 'smoothstep',
+          animated: false,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }
+      }));
+
+      const layouted = getLayoutedElements(rawNodes, newEdges, layoutDirection);
+      const minX = Math.min(...layouted.nodes.map(n => n.position.x));
+      const minY = Math.min(...layouted.nodes.map(n => n.position.y));
+      const positionedNodes = layouted.nodes.map(n => ({
+          ...n,
+          position: {
+              x: position.x + (n.position.x - minX),
+              y: position.y + (n.position.y - minY),
+          }
+      }));
+
+      // Check if workflow is already populated
+      if (nodes.length > 0) {
+          setPendingImport({
+              nodes: positionedNodes,
+              edges: layouted.edges,
+              metadata: { name: payload.name || 'Pattern Workflow', namespace: wfMetadata.namespace || shell.namespaceScope },
+              spec: { entrypoint: 'main', templates: [] },
+              fileName: payload.name || 'Selected Pattern'
+          });
+          setShowImportModal(true);
           return;
       }
 
-      // Handle Pattern Drop with Replacement Logic
-      if (type === 'pattern') {
-          const rawNodes = payload.nodes.map((n: any) => ({
-              ...n,
-              id: getId(),
-              data: { ...n.data, status: 'Pending' },
-              targetPosition: layoutDirection === 'LR' ? Position.Left : Position.Top,
-              sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
-          }));
-          const idMap: Record<string, string> = {};
-          payload.nodes.forEach((oldN: any, idx: number) => { idMap[oldN.id] = rawNodes[idx].id; });
-          const newEdges = payload.edges.map((e: any) => ({
-              ...e,
-              id: `e${idMap[e.source]}-${idMap[e.target]}`,
-              source: idMap[e.source],
-              target: idMap[e.target],
-              type: 'smoothstep',
-              animated: true,
-              markerEnd: { type: MarkerType.ArrowClosed }
-          }));
+      // Empty canvas, just add
+      setNodes((nds) => { const res = nds.concat(positionedNodes); pushHistory(res, edges.concat(layouted.edges)); return res; });
+      setEdges((eds) => eds.concat(layouted.edges));
+      setTimeout(() => {
+          updateNodeInternals(positionedNodes.map(n => n.id));
+          reactFlowInstance?.fitView({ padding: 0.25, duration: 400 });
+      }, 30);
+    },
+    [edges, layoutDirection, nodes.length, pushHistory, reactFlowInstance, setEdges, setNodes, shell.namespaceScope, updateNodeInternals, wfMetadata.namespace],
+  );
 
-          const layouted = getLayoutedElements(rawNodes, newEdges, layoutDirection);
-          const minX = Math.min(...layouted.nodes.map(n => n.position.x));
-          const minY = Math.min(...layouted.nodes.map(n => n.position.y));
-          const positionedNodes = layouted.nodes.map(n => ({
-              ...n,
-              position: {
-                  x: position.x + (n.position.x - minX),
-                  y: position.y + (n.position.y - minY),
-              }
-          }));
-
-          // Check if workflow is already populated
-          if (nodes.length > 0) {
-              setPendingImport({
-                  nodes: positionedNodes,
-                  edges: layouted.edges,
-                  metadata: { name: payload.name || 'Pattern Workflow', namespace: 'default' },
-                  spec: { entrypoint: 'main', templates: [] },
-                  fileName: payload.name || 'Selected Pattern'
-              });
-              setShowImportModal(true);
-              return;
-          }
-
-          // Empty canvas, just add
-          setNodes((nds) => { const res = nds.concat(positionedNodes); pushHistory(res, edges.concat(layouted.edges)); return res; });
-          setEdges((eds) => eds.concat(layouted.edges));
-          setTimeout(() => {
-              updateNodeInternals(positionedNodes.map(n => n.id));
-          }, 30);
-          return;
-      }
-
-      // Handle Single Node Drop
+  const insertSingleNode = useCallback(
+    (type: string, payload: any, position: { x: number; y: number }) => {
       const newNode: AppNode = {
           id: getId(),
           type,
@@ -1064,7 +1096,66 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       setSelectedNode(newNode);
       setRightPanelTab('config');
     },
-    [reactFlowInstance, setNodes, pushHistory, edges, layoutDirection, showError]
+    [edges, layoutDirection, pushHistory, setNodes],
+  );
+
+  const handleLoadStarterPipeline = useCallback(() => {
+      if (!shell.permissions.canEditWorkflow) return;
+      const starter = createStarterWorkflow(wfMetadata.namespace || shell.namespaceScope);
+      if (!starter) {
+          showError('Could not load starter pipeline.');
+          return;
+      }
+      replaceActiveWorkflow(starter);
+      setSidebarOpen(false);
+      if (!isStarterHintDismissed()) {
+          setShowStarterHint(true);
+      }
+  }, [isStarterHintDismissed, replaceActiveWorkflow, shell.namespaceScope, shell.permissions.canEditWorkflow, showError, wfMetadata.namespace]);
+
+  const handleYamlFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+          const content = ev.target?.result as string;
+          if (content) {
+              processImport(content, file.name);
+          }
+      };
+      reader.readAsText(file);
+  };
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      // Only handle sidebar drops here. Global file drops are handled by window listener
+      if (!reactFlowWrapper.current || !reactFlowInstance) return;
+
+      // If we are dragging files, ignore here (handled globally)
+      if (event.dataTransfer.files.length > 0) return;
+
+      const type = event.dataTransfer.getData('application/reactflow');
+      const payloadStr = event.dataTransfer.getData('application/payload');
+      if (!type || !payloadStr) return;
+
+      const payload = JSON.parse(payloadStr);
+      const position = reactFlowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+
+      if (type === 'workflow-template') {
+          insertWorkflowTemplate(payload, position);
+          return;
+      }
+
+      if (type === 'pattern') {
+          insertPattern(payload, position);
+          return;
+      }
+
+      insertSingleNode(type, payload, position);
+    },
+    [insertPattern, insertSingleNode, insertWorkflowTemplate, reactFlowInstance]
   );
 
   const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
@@ -1118,6 +1209,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       }
 
       setIsRunInProgress(true);
+      dismissStarterHint(true);
       setWorkflowStatus(isDryRun ? 'Dry Run...' : 'Submitting...');
       setLogs(isDryRun ? '--- DRY RUN MODE ---\nInitializing simulation engine...' : '--- ARGO SUBMISSION ---\nSubmitting workflow to Argo...');
       setBottomPanelOpen(true);
@@ -1210,7 +1302,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
         wfMetadata.namespace,
         template,
       );
-      showError(`Workflow template "${template.metadata.name}" published.`);
+      showToast(`Workflow template "${template.metadata.name}" published.`, 'success');
     } catch (error) {
       showError(error instanceof Error ? error.message : 'Failed to publish workflow template.');
     }
@@ -1235,7 +1327,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
         template.metadata.name,
         template,
       );
-      showError(`Workflow template "${template.metadata.name}" updated.`);
+      showToast(`Workflow template "${template.metadata.name}" updated.`, 'success');
     } catch (error) {
       showError(error instanceof Error ? error.message : 'Failed to update workflow template.');
     }
@@ -1382,7 +1474,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   }, [experiencePreferences.preferredPipelineView]);
 
   const canvasToolBtnClass =
-    'flex h-8 w-8 items-center justify-center rounded-md text-[rgb(var(--wb-color-text-secondary))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))] disabled:opacity-40';
+    'flex h-7 w-7 items-center justify-center rounded-[6px] text-[rgb(var(--wb-color-text-secondary))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))] disabled:opacity-40';
 
   const profileSectionActions =
     renderMode === 'embedded' ? (
@@ -1410,17 +1502,18 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   const pipelineTopbar = (
     <PlatformTopbar
       breadcrumbs={
-        <div className="flex min-w-0 items-center gap-2 text-sm">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-[rgb(var(--wb-color-text-secondary))]">
+        <div className="flex min-w-0 items-center gap-2 text-[13.5px] tracking-[-0.01em]">
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="truncate font-medium text-[rgb(var(--wb-color-text-muted))]">
               {wfMetadata.namespace || shell.namespaceScope}
             </span>
-            <span className="text-[rgb(var(--wb-color-text-muted))]">/</span>
-            <h1 className="truncate text-sm font-semibold text-[rgb(var(--wb-color-text-primary))]">
+            <ChevronRight size={13} className="shrink-0 text-[rgb(var(--wb-color-border-strong))]" />
+            <h1 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
               {workflowTitle}
             </h1>
           </div>
           <PlatformStatusBadge
+            dot
             tone={workflowStatusTone as 'default' | 'success' | 'danger' | 'info'}
             pulse={
               workflowStatus.includes('...') ||
@@ -1434,7 +1527,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       }
       center={<PlatformSegmentedTabs tabs={editorTabs} />}
       actions={
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           {renderMode === 'embedded' ? <PlatformThemeToggle compact /> : null}
           <Tooltip label="Undo" side="bottom">
             <Button
@@ -1444,7 +1537,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               onClick={undo}
               disabled={historyIndex === 0}
             >
-              <Undo size={15} />
+              <Undo size={14} />
             </Button>
           </Tooltip>
           <Tooltip label="Redo" side="bottom">
@@ -1455,7 +1548,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               onClick={redo}
               disabled={historyIndex === history.length - 1}
             >
-              <Redo size={15} />
+              <Redo size={14} />
             </Button>
           </Tooltip>
           <Tooltip label="Workflow settings" side="bottom">
@@ -1465,7 +1558,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               aria-label="Workflow settings"
               onClick={() => setIsSettingsOpen(true)}
             >
-              <Settings size={15} />
+              <Settings size={14} />
             </Button>
           </Tooltip>
           <Tooltip label="Delete workflow" side="bottom">
@@ -1474,21 +1567,22 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               size="icon-sm"
               aria-label="Delete workflow"
               onClick={handleDeleteWorkflow}
-              className="text-[rgb(var(--wb-color-status-error))] hover:bg-[rgb(var(--wb-color-status-error)/0.12)] hover:text-[rgb(var(--wb-color-status-error))]"
+              className="text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-status-error)/0.1)] hover:text-[rgb(var(--wb-color-status-error))]"
             >
-              <Trash2 size={15} />
+              <Trash2 size={14} />
             </Button>
           </Tooltip>
+          <div className="mx-1 hidden h-4 w-px bg-[rgb(var(--wb-color-border-hairline))] sm:block" />
           <Button
             type="button"
             size="sm"
             variant="outline"
             aria-label="Update template"
             onClick={handleUpdateWorkflowTemplate}
-            disabled={!canManageWorkflowTemplates}
-            className="hidden h-8 sm:inline-flex"
+            disabled={!canManageWorkflowTemplates || nodes.length === 0}
+            className="hidden h-7 sm:inline-flex"
           >
-            <RefreshCw size={13} />
+            <RefreshCw size={12} />
             Update
           </Button>
           <Button
@@ -1496,10 +1590,10 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
             size="sm"
             aria-label="Publish template"
             onClick={handlePublishWorkflowTemplate}
-            disabled={!canManageWorkflowTemplates}
-            className="h-8 gap-1.5"
+            disabled={!canManageWorkflowTemplates || nodes.length === 0}
+            className="h-7 gap-1.5"
           >
-            <Layers size={13} />
+            <Layers size={12} />
             Publish
           </Button>
         </div>
@@ -1508,26 +1602,26 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   );
 
   const inspectorTabs = [
-    { id: 'config', label: 'Settings', icon: <Settings size={12} /> },
-    { id: 'yaml', label: 'YAML', icon: <Columns size={12} /> },
-    { id: 'ai', label: 'AI Ask', icon: <Sparkles size={12} />, hidden: !canUseAI },
+    { id: 'config', label: 'Settings', icon: <Settings size={13} /> },
+    { id: 'yaml', label: 'YAML', icon: <Columns size={13} /> },
+    { id: 'ai', label: 'AI Ask', icon: <Sparkles size={13} />, hidden: !canUseAI },
   ];
 
   const flowControlChromeClass =
-    '!m-3 !rounded-md !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))] !text-[rgb(var(--wb-color-text-secondary))] !shadow-[0_2px_8px_rgba(0,0,0,0.08)]';
+    '!m-3 !rounded-[10px] !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))] !text-[rgb(var(--wb-color-text-secondary))]';
   const miniMapChromeClass =
-    '!m-3 !rounded-md !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))] !shadow-[0_2px_8px_rgba(0,0,0,0.08)]';
+    '!m-3 !rounded-[10px] !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))]';
 
   const body = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-base))] font-sans">
       {activeSection === 'profile' ? (
         <PlatformSectionHeader
-          icon={<User size={16} />}
+          icon={<User size={14} />}
           title="Profile"
           meta={
             <>
               <PlatformStatusBadge tone="info">Local preferences</PlatformStatusBadge>
-              <span className="truncate">{shell.namespaceScope}</span>
+              <span className="truncate font-mono text-[11.5px] text-[rgb(var(--wb-color-text-muted))]">{shell.namespaceScope}</span>
             </>
           }
           actions={profileSectionActions}
@@ -1537,7 +1631,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       )}
 
       {activeSection === 'pipelines' ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))]">
+        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
           <WorkflowTabs
             sessions={sessions}
             activeSessionId={activeSessionId || ''}
@@ -1551,8 +1645,8 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       ) : null}
 
       {platformNotices.length > 0 && (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-4 py-3">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4 py-2.5">
+          <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
             {platformNotices.map((notice) => (
               <div key={notice.title}>
                 <SectionNotice title={notice.title} body={notice.body} tone={notice.tone} />
@@ -1595,7 +1689,23 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       ) : workspaceView === 'pipeline' ? (
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
 
-          <Sidebar />
+          <input
+            ref={yamlFileInputRef}
+            type="file"
+            accept=".yaml,.yml,text/yaml,application/x-yaml"
+            className="hidden"
+            aria-label="Import Argo YAML file"
+            onChange={handleYamlFileChange}
+          />
+
+          <Sidebar
+            open={sidebarOpen}
+            onOpenChange={setSidebarOpen}
+            canEdit={shell.permissions.canEditWorkflow}
+            onAddNode={(payload) => insertSingleNode('custom', payload, getInsertPosition())}
+            onAddPattern={(payload) => insertPattern(payload, getInsertPosition())}
+            onAddTemplate={(payload) => insertWorkflowTemplate(payload, getInsertPosition())}
+          />
 
           {/* Canvas (Full-width, full-height, rock solid) */}
           <div className="wb-grid-surface absolute inset-0 min-h-0 min-w-0" ref={reactFlowWrapper}>
@@ -1618,8 +1728,8 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   connectionRadius={22}
                   defaultEdgeOptions={{
                     type: 'smoothstep',
-                    animated: true,
-                    markerEnd: { type: MarkerType.ArrowClosed },
+                    animated: false,
+                    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
                   }}
                   onInit={setReactFlowInstance}
                   onDrop={onDrop}
@@ -1632,54 +1742,213 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   fitView
                   fitViewOptions={{ padding: 0.3 }}
               >
-                  <Background color={isDarkTheme ? 'rgba(90,90,98,0.7)' : 'rgba(176,176,184,0.7)'} gap={18} size={1.2} />
+                  <Background color={isDarkTheme ? 'rgba(111,121,136,0.28)' : 'rgba(181,189,201,0.52)'} gap={16} size={1} />
                   <Controls
                     position="bottom-left"
                     showInteractive={false}
                     className={flowControlChromeClass}
                     style={{
                       bottom: bottomPanelOpen ? `${bottomPanelHeight + 12}px` : undefined,
-                      transition: 'bottom 300ms ease-in-out',
+                      transition: 'bottom 250ms ease-in-out',
                     }}
                   />
-                  <MiniMap
-                    position="bottom-right"
-                    className={miniMapChromeClass}
-                    nodeColor="#2563eb"
-                  />
+                  {nodes.length > 0 ? (
+                    <MiniMap
+                      position="bottom-right"
+                      className={miniMapChromeClass}
+                      nodeColor="#266df0"
+                    />
+                  ) : null}
               </ReactFlow>
               </WorkflowEdgeDeleteContext.Provider>
 
-              {/* Floating Execute (n8n-style) */}
+              {nodes.length === 0 && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+                  <div
+                    data-testid="empty-canvas-launcher"
+                    className="pointer-events-auto flex w-full max-w-[360px] flex-col rounded-xl border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] p-5 wb-shadow-popover backdrop-blur-[2px]"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]">
+                        <GitBranch size={15} />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-[rgb(var(--wb-color-text-primary))]">
+                          {shell.permissions.canEditWorkflow ? 'Start a workflow' : 'No steps in this draft'}
+                        </h2>
+                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
+                          {shell.permissions.canEditWorkflow
+                            ? 'Load a runnable example, bring an Argo manifest, or place your first step.'
+                            : 'This workspace is read-only. Switch to Workflows to inspect runs and templates.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {shell.permissions.canEditWorkflow ? (
+                      <>
+                        <div className="mt-4 flex flex-col gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={handleLoadStarterPipeline}
+                            className="h-9 w-full justify-between px-3 text-[13px]"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Play size={13} fill="currentColor" />
+                              Try starter pipeline
+                            </span>
+                            <span className="font-mono text-[11px] font-normal opacity-80">4 steps</span>
+                          </Button>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setSidebarOpen(true)}
+                              className="h-8 justify-center px-2.5 text-[12.5px]"
+                            >
+                              <Plus size={13} />
+                              Add step
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => yamlFileInputRef.current?.click()}
+                              className="h-8 justify-center px-2.5 text-[12.5px]"
+                            >
+                              <FileUp size={13} />
+                              Import YAML
+                            </Button>
+                          </div>
+                          {canUseAI ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setRightPanelTab('ai')}
+                              className="h-8 w-full justify-center px-2.5 text-[12.5px]"
+                            >
+                              <Sparkles size={13} />
+                              Draft with AI
+                            </Button>
+                          ) : null}
+                        </div>
+
+                        <p className="mt-3.5 border-t border-[rgb(var(--wb-color-border-hairline))] pt-2.5 text-center text-[11.5px] text-[rgb(var(--wb-color-text-muted))]">
+                          Drop a <span className="font-mono text-[11px] text-[rgb(var(--wb-color-text-secondary))]">.yaml</span> file anywhere or paste with <kbd className="wb-kbd mx-0.5">⌘V</kbd>
+                        </p>
+                      </>
+                    ) : (
+                      <div className="mt-4">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handlePlatformNavigation('workflows', 'workspace')}
+                          className="h-8 w-full justify-center text-[12.5px]"
+                        >
+                          <Activity size={13} />
+                          Open Workflows
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {showStarterHint && nodes.length > 0 ? (
+                <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
+                  <div
+                    role="status"
+                    data-testid="starter-next-steps"
+                    className="pointer-events-auto flex items-center gap-1.5 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] py-1 pl-3 pr-1.5 text-[12.5px] wb-shadow-popover backdrop-blur-sm"
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[rgb(var(--wb-color-accent-primary))]" />
+                    <span className="font-medium text-[rgb(var(--wb-color-text-primary))]">
+                      Starter pipeline loaded
+                    </span>
+                    <span className="mx-1 h-3.5 w-px bg-[rgb(var(--wb-color-border-hairline))]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissStarterHint(true);
+                        void handleRunWorkflow(true);
+                      }}
+                      className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-[rgb(var(--wb-color-accent-primary))] transition-colors hover:bg-[rgb(var(--wb-color-accent-primary)/0.1)]"
+                    >
+                      <Activity size={12} />
+                      Run dry run
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissStarterHint(true);
+                        setRightPanelTab('yaml');
+                      }}
+                      className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-[rgb(var(--wb-color-text-secondary))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                    >
+                      <Columns size={12} />
+                      Inspect YAML
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss starter guide"
+                      onClick={() => dismissStarterHint(true)}
+                      className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Floating Execution Dock (Attio elevated control strip) */}
               <div
-                className="pointer-events-none absolute inset-x-0 z-20 flex justify-center transition-[bottom] duration-300 ease-in-out"
+                className="pointer-events-none absolute inset-x-0 z-20 flex justify-center transition-[bottom] duration-250 ease-in-out"
                 style={{
-                  bottom: bottomPanelOpen ? `${bottomPanelHeight + 16}px` : '16px',
+                  bottom: bottomPanelOpen ? `${bottomPanelHeight + 14}px` : '14px',
                 }}
               >
-                <div className="pointer-events-auto flex items-center gap-2">
+                <div
+                  className={cn(
+                    "pointer-events-auto flex items-center gap-1 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] p-1 backdrop-blur-sm transition-opacity duration-150",
+                    nodes.length === 0 ? "wb-shadow-control opacity-85 hover:opacity-100" : "wb-shadow-popover",
+                  )}
+                >
                   <Button
                     type="button"
                     size="sm"
                     aria-label="Dry run"
-                    variant="outline"
+                    variant="ghost"
                     disabled={isRunInProgress}
                     onClick={() => handleRunWorkflow(true)}
-                    className="h-9 rounded-full border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3 shadow-[0_4px_14px_rgba(0,0,0,0.1)]"
+                    className="h-8 rounded-[7px] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))]"
                   >
-                    <Activity size={14} />
+                    <Activity size={13} className="text-[rgb(var(--wb-color-text-secondary))]" />
                     Dry run
                   </Button>
                   <Button
                     type="button"
                     size="sm"
+                    variant={nodes.length === 0 ? "outline" : "default"}
                     aria-label="Run"
                     disabled={!canSubmitWorkflow || isRunInProgress}
                     onClick={() => handleRunWorkflow(false)}
-                    className="h-9 gap-2 rounded-full bg-[rgb(var(--wb-color-text-primary))] px-5 !text-[rgb(var(--wb-color-bg-base))] shadow-[0_6px_18px_rgba(0,0,0,0.18)] hover:bg-[rgb(var(--wb-color-text-primary)/0.9)] hover:!text-[rgb(var(--wb-color-bg-base))]"
+                    className={cn(
+                      "h-8 gap-1.5 rounded-[7px] px-3.5 text-[12.5px] font-medium shadow-xs",
+                      nodes.length === 0
+                        ? "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface-subtle))] text-[rgb(var(--wb-color-text-primary))] hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))]"
+                        : "border border-[rgb(var(--wb-color-cta-bg))] bg-[rgb(var(--wb-color-cta-bg))] !text-[rgb(var(--wb-color-cta-fg))] hover:bg-[rgb(var(--wb-color-cta-bg-hover))] hover:!text-[rgb(var(--wb-color-cta-fg))]",
+                    )}
                   >
-                    <Play size={14} fill="currentColor" className="!text-[rgb(var(--wb-color-bg-base))]" />
-                    <span className="!text-[rgb(var(--wb-color-bg-base))] font-semibold">Execute</span>
+                    <Play
+                      size={12}
+                      fill="currentColor"
+                      className={nodes.length === 0 ? "text-[rgb(var(--wb-color-text-secondary))]" : "!text-[rgb(var(--wb-color-cta-fg))]"}
+                    />
+                    <span className={nodes.length === 0 ? undefined : "!text-[rgb(var(--wb-color-cta-fg))]"}>Execute</span>
                   </Button>
                   {workflowStatus === 'Submitted' ? (
                     <Button
@@ -1688,7 +1957,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                       variant="outline"
                       aria-label="View runs"
                       onClick={() => handlePlatformNavigation('workflows', 'workspace')}
-                      className="h-9 rounded-full px-3 shadow-[0_4px_14px_rgba(0,0,0,0.1)]"
+                      className="h-8 rounded-[7px] px-3 text-[12.5px]"
                     >
                       View runs
                     </Button>
@@ -1699,66 +1968,70 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
           {/* Canvas tools — zoom/fit live in bottom-left Controls */}
           <div
-            className="pointer-events-auto absolute top-3 z-30 flex flex-col gap-1 rounded-md border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-1 shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-[right] duration-300 ease-in-out"
+            className="pointer-events-auto absolute top-3 z-30 flex flex-col gap-0.5 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-1 wb-shadow-control transition-[right] duration-250 ease-in-out"
             style={{
               right: rightPanelTab ? `calc(${inspectorWidthStyle} + 12px)` : '12px',
             }}
           >
-            <Tooltip label="Auto-arrange layout" side="left">
-              <button
-                type="button"
-                className={canvasToolBtnClass}
-                aria-label="Auto-arrange layout"
-                onClick={() => {
-                  const layouted = getLayoutedElements(nodes, edges, layoutDirection);
-                  setNodes([...layouted.nodes]);
-                  setEdges([...layouted.edges]);
-                  pushHistory(layouted.nodes, layouted.edges);
-                  setTimeout(() => {
-                    updateNodeInternals(layouted.nodes.map(n => n.id));
-                    reactFlowInstance?.fitView({ padding: 0.25, duration: 600 });
-                  }, 30);
-                }}
-              >
-                <LayoutGrid size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip label={`Switch to ${layoutDirection === 'TB' ? 'horizontal' : 'vertical'} layout`} side="left">
-              <button
-                type="button"
-                className={canvasToolBtnClass}
-                aria-label="Toggle layout direction"
-                onClick={() => {
-                  const newDir = layoutDirection === 'TB' ? 'LR' : 'TB';
-                  setLayoutDirection(newDir);
-                  const layouted = getLayoutedElements(nodes, edges, newDir);
-                  setNodes([...layouted.nodes]);
-                  setEdges([...layouted.edges]);
-                  pushHistory(layouted.nodes, layouted.edges);
-                  setTimeout(() => {
-                    updateNodeInternals(layouted.nodes.map(n => n.id));
-                    reactFlowInstance?.fitView({ padding: 0.2, duration: 800 });
-                  }, 30);
-                }}
-              >
-                <Network size={15} className={layoutDirection === 'LR' ? 'rotate-90' : undefined} />
-              </button>
-            </Tooltip>
-            <Tooltip label="Trace dependencies" side="left">
-              <button
-                type="button"
-                className={`${canvasToolBtnClass} ${dagMode ? 'bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]' : ''}`}
-                aria-label="Trace dependencies"
-                onClick={() => {
-                  const newMode = !dagMode;
-                  setDagMode(newMode);
-                  if (!newMode) resetNodeStyles();
-                }}
-              >
-                <GitMerge size={15} />
-              </button>
-            </Tooltip>
-            <div className="mx-1 h-px bg-[rgb(var(--wb-color-border-subtle))]" />
+            {nodes.length > 0 ? (
+              <>
+                <Tooltip label="Auto-arrange layout" side="left">
+                  <button
+                    type="button"
+                    className={canvasToolBtnClass}
+                    aria-label="Auto-arrange layout"
+                    onClick={() => {
+                      const layouted = getLayoutedElements(nodes, edges, layoutDirection);
+                      setNodes([...layouted.nodes]);
+                      setEdges([...layouted.edges]);
+                      pushHistory(layouted.nodes, layouted.edges);
+                      setTimeout(() => {
+                        updateNodeInternals(layouted.nodes.map(n => n.id));
+                        reactFlowInstance?.fitView({ padding: 0.25, duration: 600 });
+                      }, 30);
+                    }}
+                  >
+                    <LayoutGrid size={15} />
+                  </button>
+                </Tooltip>
+                <Tooltip label={`Switch to ${layoutDirection === 'TB' ? 'horizontal' : 'vertical'} layout`} side="left">
+                  <button
+                    type="button"
+                    className={canvasToolBtnClass}
+                    aria-label="Toggle layout direction"
+                    onClick={() => {
+                      const newDir = layoutDirection === 'TB' ? 'LR' : 'TB';
+                      setLayoutDirection(newDir);
+                      const layouted = getLayoutedElements(nodes, edges, newDir);
+                      setNodes([...layouted.nodes]);
+                      setEdges([...layouted.edges]);
+                      pushHistory(layouted.nodes, layouted.edges);
+                      setTimeout(() => {
+                        updateNodeInternals(layouted.nodes.map(n => n.id));
+                        reactFlowInstance?.fitView({ padding: 0.2, duration: 800 });
+                      }, 30);
+                    }}
+                  >
+                    <Network size={15} className={layoutDirection === 'LR' ? 'rotate-90' : undefined} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Trace dependencies" side="left">
+                  <button
+                    type="button"
+                    className={`${canvasToolBtnClass} ${dagMode ? 'bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]' : ''}`}
+                    aria-label="Trace dependencies"
+                    onClick={() => {
+                      const newMode = !dagMode;
+                      setDagMode(newMode);
+                      if (!newMode) resetNodeStyles();
+                    }}
+                  >
+                    <GitMerge size={15} />
+                  </button>
+                </Tooltip>
+                <div className="mx-1 my-0.5 h-px bg-[rgb(var(--wb-color-border-hairline))]" />
+              </>
+            ) : null}
             <Tooltip label={rightPanelTab ? "Close inspector" : "Toggle inspector"} side="left">
               <button
                 type="button"
@@ -1781,10 +2054,19 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                 <PanelBottom size={15} />
               </button>
             </Tooltip>
-            <Tooltip label="Analyze with AI" side="left">
+            <Tooltip
+              label={canUseAI ? "Analyze with AI" : "AI disabled"}
+              description={
+                canUseAI
+                  ? undefined
+                  : "AI-assisted generation and analysis are routed through the platform gateway and are currently disabled for this role or environment."
+              }
+              side="left"
+              focusable={!canUseAI}
+            >
               <button
                 type="button"
-                className={canvasToolBtnClass}
+                className={cn(canvasToolBtnClass, !canUseAI && "cursor-not-allowed")}
                 aria-label="Analyze with AI"
                 disabled={!canUseAI}
                 onClick={handleAnalyze}
@@ -1813,7 +2095,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           <div
               data-testid="workflow-bottom-drawer"
               className={cn(
-                "absolute bottom-0 left-0 z-20 flex flex-col border-t border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 ease-in-out",
+                "absolute bottom-0 left-0 z-20 flex flex-col border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[0_-8px_24px_rgba(24,39,75,0.08)] transition-all duration-250 ease-in-out",
                 bottomPanelOpen ? "translate-y-0 pointer-events-auto" : "translate-y-full pointer-events-none"
               )}
               style={{
@@ -1826,43 +2108,50 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           >
               {/* Panel Tab Bar & Drag Handle */}
               <div
-                  className="flex h-9 shrink-0 items-center border-b border-[rgb(var(--wb-color-border-subtle)/0.24)] select-none"
+                  className="flex h-9 shrink-0 items-center border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-2 select-none"
                   onMouseDown={handleBottomDragStart}
                   style={{ cursor: 'row-resize' }}
               >
-                  <div className="flex shrink-0 items-center gap-0 border-r border-[rgb(var(--wb-color-border-subtle)/0.24)]" onMouseDown={(e) => e.stopPropagation()}>
-                      {(['logs', 'validation'] as const).map(tab => (
+                  <div className="flex h-full shrink-0 items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()}>
+                      {(['logs', 'validation'] as const).map(tab => {
+                        const isActive = bottomPanelOpen && bottomPanelTab === tab;
+                        return (
                           <button
                               key={tab}
                               onClick={() => { setBottomPanelTab(tab); setBottomPanelOpen(true); }}
-                              className={`flex h-9 items-center gap-1.5 border-r border-[rgb(var(--wb-color-border-subtle)/0.24)] px-4 text-xs font-medium capitalize transition-colors ${
-                                  bottomPanelOpen && bottomPanelTab === tab
-                                      ? 'bg-[rgb(var(--wb-color-bg-surface-hover))] text-[rgb(var(--wb-color-text-primary))]'
-                                      : 'text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]'
-                              }`}
+                              className={cn(
+                                'relative flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium capitalize tracking-[-0.01em] transition-colors',
+                                isActive
+                                  ? 'text-[rgb(var(--wb-color-text-primary))]'
+                                  : 'text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]',
+                              )}
                           >
                               {tab === 'logs' && <Terminal size={12} />}
                               {tab === 'validation' && (
-                                  <span className="relative">
+                                  <span className="relative inline-flex items-center">
                                       <TriangleAlert size={12} />
                                       {graphValidationErrors.length > 0 && (
-                                          <span className="absolute -right-1.5 -top-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-[rgb(var(--wb-color-status-warning))] text-[8px] font-bold text-[rgb(var(--wb-color-bg-base))]">
+                                          <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] border border-[rgb(var(--wb-node-amber-border))] bg-[rgb(var(--wb-node-amber-bg))] px-1 text-[10px] font-semibold tabular-nums text-[rgb(var(--wb-node-amber-fg))]">
                                               {graphValidationErrors.length}
                                           </span>
                                       )}
                                   </span>
                               )}
                               {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                              {isActive ? (
+                                <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[rgb(var(--wb-color-text-primary))]" />
+                              ) : null}
                           </button>
-                      ))}
+                        );
+                      })}
                   </div>
 
                   {/* Right side: clear logs + collapse toggle */}
-                  <div className="flex items-center gap-1 ml-auto pr-2" onMouseDown={(e) => e.stopPropagation()}>
+                  <div className="ml-auto flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
                       {bottomPanelTab === 'logs' && (
                           <button
                               onClick={() => setLogs('')}
-                              className="rounded px-2 py-0.5 text-[10px] text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                              className="rounded-[6px] px-2 py-0.5 text-[11.5px] font-medium text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
                           >
                               Clear
                           </button>
@@ -1872,7 +2161,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                             setBottomPanelOpen(false);
                             bottomPanelToggleRef.current?.focus();
                           }}
-                          className="rounded p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
+                          className="rounded-[6px] p-1 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
                           title="Collapse panel"
                           aria-label="Collapse panel"
                       >
@@ -1882,27 +2171,27 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               </div>
 
               {/* Panel Content */}
-              <div className="flex-1 overflow-hidden">
+              <div className="flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-console))]">
                   {/* LOGS */}
                   {bottomPanelTab === 'logs' && (
-                      <pre className="custom-scrollbar h-full overflow-y-auto p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-[rgb(var(--wb-color-status-success))]">
-                          {logs || <span className="italic text-[rgb(var(--wb-color-text-muted))]">No log output yet. Run a workflow to see execution logs here.</span>}
+                      <pre className="custom-scrollbar h-full overflow-y-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-[rgb(var(--wb-color-text-console))]">
+                          {logs || <span className="font-sans text-[12.5px] text-[rgb(var(--wb-color-text-muted))]">No log output yet. Run a workflow to see execution logs here.</span>}
                       </pre>
                   )}
 
                   {/* VALIDATION */}
                   {bottomPanelTab === 'validation' && (
-                      <div className="h-full overflow-y-auto p-3 space-y-2 custom-scrollbar">
+                      <div className="custom-scrollbar h-full space-y-2 overflow-y-auto bg-[rgb(var(--wb-color-bg-surface))] p-3.5">
                           {graphValidationErrors.length === 0 ? (
-                              <div className="flex items-center gap-2 text-sm text-[rgb(var(--wb-color-status-success))]">
-                                  <CheckCircle2 size={16} />
+                              <div className="flex items-center gap-2 text-[13px] font-medium text-[rgb(var(--wb-color-status-success))]">
+                                  <CheckCircle2 size={15} />
                                   <span>No validation issues detected. Workflow looks good!</span>
                               </div>
                           ) : (
                               graphValidationErrors.map((err, i) => (
-                              <div key={i} className="flex items-start gap-2 rounded-lg border border-[rgb(var(--wb-color-border-subtle)/0.28)] bg-[rgb(245_158_11/0.12)] p-2.5">
-                                  <TriangleAlert size={14} className="mt-0.5 shrink-0 text-[rgb(var(--wb-color-status-warning))]" />
-                                  <span className="font-mono text-xs text-[rgb(var(--wb-color-status-warning))]">{err}</span>
+                              <div key={i} className="flex items-start gap-2 rounded-lg border border-[rgb(var(--wb-node-amber-border))] bg-[rgb(var(--wb-node-amber-bg))] px-3 py-2">
+                                  <TriangleAlert size={14} className="mt-0.5 shrink-0 text-[rgb(var(--wb-node-amber-fg))]" />
+                                  <span className="font-mono text-xs text-[rgb(var(--wb-node-amber-fg))]">{err}</span>
                               </div>
                               ))
                           )}
@@ -1915,7 +2204,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           <aside
             data-testid="workflow-inspector-drawer"
             className={cn(
-              "absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[-8px_0_24px_rgba(0,0,0,0.12)] transition-transform duration-300 ease-in-out",
+              "absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[-8px_0_24px_rgba(24,39,75,0.08)] transition-transform duration-250 ease-in-out",
               rightPanelTab ? "translate-x-0 pointer-events-auto" : "translate-x-full pointer-events-none"
             )}
             style={{
@@ -1940,7 +2229,6 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                               metadata={wfMetadata}
                               spec={wfSpec}
                               onUpdate={handleYamlUpdate}
-                              onClose={closeInspector}
                               onUndo={undo}
                               canUndo={historyIndex > 0}
                               modelPath={yamlModelPaths.pipelineInspector}
@@ -1956,11 +2244,28 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                               onDelete={onNodeDelete}
                           />
                       ) : (
-                          <div className="h-full p-6">
+                          <div className="h-full p-5">
                               <PlatformEmptyState
-                                  icon={<Settings size={30} />}
-                                  title="Select a node"
-                                  body="Choose a node on the canvas to configure properties, execution logic, and artifacts in the inspector."
+                                  icon={<Settings size={20} />}
+                                  title={nodes.length === 0 ? "No steps yet" : "Select a step"}
+                                  body={
+                                    nodes.length === 0
+                                      ? "Place a step from Library or load the starter pipeline to configure properties here."
+                                      : "Choose a step on the canvas to edit its image, script, flow logic, and I/O."
+                                  }
+                                  action={
+                                    nodes.length === 0 && shell.permissions.canEditWorkflow ? (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={handleLoadStarterPipeline}
+                                      >
+                                        <Play size={12} fill="currentColor" />
+                                        Try starter pipeline
+                                      </Button>
+                                    ) : undefined
+                                  }
                               />
                           </div>
                       )}
@@ -1971,22 +2276,42 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       </div>
       ) : (
         <div className="min-h-0 flex-1 bg-[rgb(var(--wb-color-bg-base))]">
-          <WorkflowLogsView logs={logs} canViewLogs={shell.permissions.canViewLogs} />
+          <WorkflowLogsView
+            logs={logs}
+            canViewLogs={shell.permissions.canViewLogs}
+            hasSteps={nodes.length > 0}
+            onRunDryRun={nodes.length > 0 ? () => void handleRunWorkflow(true) : undefined}
+            onBackToEditor={() => setWorkspaceView('pipeline')}
+          />
         </div>
       )}
 
       {/* YAML lives in the right inspector — bottom panel is logs + validation only */}
 
-      {/* Error Toast */}
+      {/* Toast Notification */}
       {errorMsg && (
-          <div className="fixed left-1/2 top-20 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[rgb(var(--wb-color-border-subtle)/0.28)] bg-[rgb(239_68_68/0.92)] px-6 py-3 text-white shadow-2xl backdrop-blur">
-              <XCircle size={20} className="shrink-0" />
-              <span className="text-sm font-bold">{errorMsg}</span>
+          <div
+            role="status"
+            className={cn(
+              'fixed left-1/2 top-14 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-[10px] border px-3.5 py-2 text-[13px] font-medium wb-shadow-popover',
+              toastTone === 'success'
+                ? 'border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))]'
+                : 'border-[rgb(var(--wb-color-status-error)/0.35)] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))]',
+            )}
+          >
+              {toastTone === 'success' ? (
+                <CheckCircle2 size={15} className="shrink-0 text-[rgb(var(--wb-color-status-success))]" />
+              ) : (
+                <XCircle size={15} className="shrink-0 text-[rgb(var(--wb-color-status-error))]" />
+              )}
+              <span>{errorMsg}</span>
               <button
+                type="button"
+                aria-label="Dismiss notification"
                 onClick={() => setErrorMsg(null)}
-                className="ml-2 rounded-full p-1 transition-colors hover:bg-[rgba(255,255,255,0.16)]"
+                className="ml-1 rounded-md p-0.5 text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
               >
-                <XCircle size={16} />
+                <X size={14} />
               </button>
           </div>
       )}
@@ -2031,6 +2356,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       <WorkflowsSection
         namespace={shell.namespaceScope}
         notificationPreferences={notificationPreferences}
+        onOpenPipelines={() => handlePlatformNavigation('pipelines', 'workspace')}
       />
     ) : (
       body

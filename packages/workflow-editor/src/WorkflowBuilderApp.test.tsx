@@ -611,6 +611,11 @@ spec:
       expect(screen.getByText("Submission disabled")).toBeTruthy();
       expect(screen.getByText("AI disabled")).toBeTruthy();
     });
+
+    fireEvent.click(await screen.findByText("Extract Data"));
+    const editWithAi = screen.getByRole("button", { name: "Edit with AI" }) as HTMLButtonElement;
+    expect(editWithAi.disabled).toBe(true);
+    expect(screen.getAllByText("AI disabled").length).toBeGreaterThanOrEqual(2);
   });
 
   it("toggles between light and dark platform themes from the builder chrome", async () => {
@@ -783,5 +788,107 @@ spec:
     });
 
     expect(await screen.findByTestId("workflow-row-data-runnable-live-g7h8i", {}, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it("loads the starter pipeline from the empty canvas launcher and offers dismissible next steps", async () => {
+    const shell = createShell();
+    const emptySession: WorkflowSession = {
+      id: "fresh",
+      name: "Workflow 1",
+      nodes: [],
+      edges: [],
+      metadata: { name: "new-workflow-1", namespace: "ml-platform" },
+      spec: { entrypoint: "main", templates: [] },
+      updatedAt: Date.now(),
+    };
+    initializeTestRuntime(shell, {}, {
+      loadDraft: async () => ({ sessions: [emptySession], activeSessionId: "fresh", savedAt: Date.now() }),
+    });
+
+    render(
+      <PlatformThemeProvider>
+        <WorkflowBuilderApp shell={shell} />
+      </PlatformThemeProvider>,
+    );
+
+    expect(await screen.findByTestId("empty-canvas-launcher")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Auto-arrange layout" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Publish template" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Try starter pipeline/i }));
+
+    expect(await screen.findByText("collect")).toBeTruthy();
+    expect(screen.getByText("publish")).toBeTruthy();
+    expect(screen.queryByTestId("empty-canvas-launcher")).toBeNull();
+    expect(screen.getByRole("button", { name: "Auto-arrange layout" })).toBeTruthy();
+    expect(screen.getByTestId("starter-next-steps")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss starter guide" }));
+    expect(screen.queryByTestId("starter-next-steps")).toBeNull();
+  });
+
+  it("allows adding a step from Library with a single click", async () => {
+    const shell = createShell();
+    const emptySession: WorkflowSession = {
+      id: "fresh",
+      name: "Workflow 1",
+      nodes: [],
+      edges: [],
+      metadata: { name: "new-workflow-1", namespace: "ml-platform" },
+      spec: { entrypoint: "main", templates: [] },
+      updatedAt: Date.now(),
+    };
+    initializeTestRuntime(shell, {}, {
+      loadDraft: async () => ({ sessions: [emptySession], activeSessionId: "fresh", savedAt: Date.now() }),
+    });
+
+    render(
+      <PlatformThemeProvider>
+        <WorkflowBuilderApp shell={shell} />
+      </PlatformThemeProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Add step/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Container step" }));
+
+    expect(await screen.findByDisplayValue("alpine:latest")).toBeTruthy();
+    expect(screen.queryByTestId("empty-canvas-launcher")).toBeNull();
+  });
+
+  it("differentiates first-use and filtered empty states in Workflows", async () => {
+    const emit = vi.fn();
+    const shell = createShell({ eventBus: { emit } });
+    initializeTestRuntime(shell, {
+      async listWorkflowPage() {
+        return { items: [], resourceVersion: "1" };
+      },
+      async listWorkflows() {
+        return [];
+      },
+    });
+
+    render(
+      <PlatformThemeProvider>
+        <WorkflowBuilderPreviewApp shell={shell} />
+      </PlatformThemeProvider>,
+    );
+
+    fireEvent.click(await screen.findByTestId("platform-rail-item-workflows"));
+    expect(await screen.findByText("No workflow runs yet")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("workflows-search-input"), {
+      target: { value: "nightly" },
+    });
+    expect(await screen.findByText("No runs match these filters")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Clear filters/i }));
+    expect(await screen.findByText("No workflow runs yet")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open Pipelines/i }));
+    expect(emit).toHaveBeenCalledWith({
+      type: "navigation.requested",
+      to: "pipelines",
+      source: "workspace",
+    });
   });
 });
