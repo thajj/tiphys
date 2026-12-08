@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   Activity,
   Bell,
+  Check,
   CheckCircle2,
   GitBranch,
   MoonStar,
@@ -52,22 +53,26 @@ type ProfileSectionProps = {
 };
 
 const cardClassName =
-  "rounded-2xl border border-[rgb(var(--wb-color-border-subtle)/0.84)] bg-[rgb(var(--wb-color-bg-surface))] p-4 md:p-5";
-const cardTitleClassName = "text-lg font-bold tracking-tight text-[rgb(var(--wb-color-text-primary))]";
-const cardSubtitleClassName = "mt-1 text-sm text-[rgb(var(--wb-color-text-secondary))]";
-const overlineClassName =
-  "text-xs font-semibold uppercase tracking-wider text-[rgb(var(--wb-color-text-secondary))]";
-const dividerClassName = "border-t border-[rgb(var(--wb-color-border-subtle)/0.8)]";
+  "rounded-xl border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] p-5 wb-shadow-e1";
+const cardTitleClassName =
+  "text-[14px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]";
+const cardSubtitleClassName = "mt-0.5 text-[12.5px] text-[rgb(var(--wb-color-text-secondary))]";
+const groupLabelClassName =
+  "text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))]";
+const dividerClassName = "border-t border-[rgb(var(--wb-color-border-hairline))]";
 
-function Chip(props: { children: ReactNode }) {
+function Chip(props: { children: ReactNode; title?: string }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-[rgb(var(--wb-color-border-subtle)/0.9)] bg-[rgb(var(--wb-color-bg-surface)/0.7)] px-2.5 py-1 text-xs font-medium text-[rgb(var(--wb-color-text-primary))]">
-      {props.children}
+    <span
+      title={props.title}
+      className="inline-flex max-w-[260px] items-center truncate rounded-[7px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-2 py-0.5 text-[11.5px] font-medium text-[rgb(var(--wb-color-text-secondary))]"
+    >
+      <span className="truncate">{props.children}</span>
     </span>
   );
 }
 
-function PreferenceButton(props: {
+function PreferenceOption(props: {
   active: boolean;
   icon: ReactNode;
   label: string;
@@ -75,35 +80,58 @@ function PreferenceButton(props: {
   onClick: () => void;
 }) {
   return (
-    <Button
+    <button
       type="button"
-      variant={props.active ? "default" : "outline"}
       onClick={props.onClick}
-      className="h-auto min-w-0 flex-1 justify-start rounded-xl px-3 py-2.5"
+      aria-pressed={props.active}
+      className={cn(
+        "flex min-w-0 flex-1 items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)]",
+        props.active
+          ? "border-[rgb(var(--wb-color-accent-primary))] bg-[rgb(var(--wb-node-blue-bg))] shadow-[0_0_0_1px_rgb(var(--wb-color-accent-primary)/0.25)]"
+          : "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-base))]",
+      )}
     >
-      <span className="flex min-w-0 items-center gap-2.5">
-        <span className="flex items-center justify-center">{props.icon}</span>
-        <span className="min-w-0 text-left">
-          <span className="block text-sm font-bold">{props.label}</span>
-          <span
-            className={cn(
-              "block text-xs font-normal",
-              props.active ? "text-white/80" : "text-[rgb(var(--wb-color-text-secondary))]",
-            )}
-          >
-            {props.description}
+      <span
+        className={cn(
+          "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border",
+          props.active
+            ? "border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-accent-primary))]"
+            : "border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] text-[rgb(var(--wb-color-text-secondary))]",
+        )}
+      >
+        {props.icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+            {props.label}
           </span>
+          {props.active ? (
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--wb-color-accent-primary))] text-white">
+              <Check size={10} strokeWidth={3} />
+            </span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 block text-[12px] leading-snug text-[rgb(var(--wb-color-text-muted))]">
+          {props.description}
         </span>
       </span>
-    </Button>
+    </button>
   );
 }
 
-function ContextRow(props: { label: string; value: string }) {
+function ContextRow(props: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex justify-between gap-4 border-b border-[rgb(var(--wb-color-border-subtle)/0.6)] py-2.5">
-      <span className="text-sm text-[rgb(var(--wb-color-text-secondary))]">{props.label}</span>
-      <span className="max-w-[60%] break-words text-right text-sm font-semibold">{props.value}</span>
+    <div className="flex items-center justify-between gap-4 border-b border-[rgb(var(--wb-color-border-hairline))] py-2.5 last:border-b-0">
+      <span className="text-[12.5px] text-[rgb(var(--wb-color-text-secondary))]">{props.label}</span>
+      <span
+        className={cn(
+          "max-w-[60%] break-words text-right text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))]",
+          props.mono && "font-mono text-[12px]",
+        )}
+      >
+        {props.value}
+      </span>
     </div>
   );
 }
@@ -139,32 +167,33 @@ export function ProfileSection(props: ProfileSectionProps) {
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 md:p-6">
-      <div className="flex flex-col gap-6">
-        <section className="overflow-hidden rounded-2xl border border-[rgb(var(--wb-color-border-subtle)/0.84)] bg-gradient-to-br from-[rgb(var(--wb-color-accent-primary)/0.16)] to-[rgb(var(--wb-color-accent-primary)/0.04)] p-5 md:p-6">
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <PlatformStatusBadge tone="info">Profile</PlatformStatusBadge>
-              <PlatformStatusBadge tone="success">Local preferences</PlatformStatusBadge>
-              <Chip>{`Namespace ${props.namespaceScope}`}</Chip>
+    <div className="custom-scrollbar flex-1 overflow-y-auto bg-[rgb(var(--wb-color-bg-base))] px-5 py-6 md:px-8">
+      <div className="mx-auto flex max-w-5xl flex-col gap-5">
+        {/* Clean Attio workspace settings summary strip */}
+        <section className="rounded-xl border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] p-5 wb-shadow-e1">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-[rgb(var(--wb-color-text-primary))]">
+                Workspace &amp; builder preferences
+              </h2>
+              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
+                Configure local interface defaults and inspect the Argo execution context bound to this workspace.
+              </p>
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight">Customize your builder experience</h1>
-            <p className="max-w-[840px] text-sm text-[rgb(var(--wb-color-text-secondary))]">
-              This page keeps the left-rail destination user-focused: it stores local interface
-              defaults and surfaces the Argo-relevant execution context currently bound to this
-              workspace.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Chip>{`Workspace ${props.workspaceId}`}</Chip>
-              <Chip>{`Project ${props.projectId}`}</Chip>
-              <Chip>{`Workflow ${props.workflowName}`}</Chip>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <Chip>{props.namespaceScope}</Chip>
             </div>
+          </div>
+          <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
+            <Chip title={`Workspace: ${props.workspaceId}`}>{`Workspace: ${props.workspaceId}`}</Chip>
+            <Chip title={`Project: ${props.projectId}`}>{`Project: ${props.projectId}`}</Chip>
+            <Chip title={`Workflow: ${props.workflowName}`}>{`Workflow: ${props.workflowName}`}</Chip>
           </div>
         </section>
 
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <section className={cardClassName}>
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-5">
               <div>
                 <h2 className={cardTitleClassName}>Experience Preferences</h2>
                 <p className={cardSubtitleClassName}>
@@ -173,21 +202,21 @@ export function ProfileSection(props: ProfileSectionProps) {
               </div>
 
               <div>
-                <p className={overlineClassName}>Theme</p>
+                <p className={groupLabelClassName}>Appearance</p>
                 <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
-                  <PreferenceButton
-                    active={props.currentTheme === "dark"}
-                    icon={<MoonStar size={16} />}
-                    label="Dark"
-                    description="Lower-glare surfaces for dense workflow editing."
-                    onClick={() => props.onThemeChange("dark")}
-                  />
-                  <PreferenceButton
+                  <PreferenceOption
                     active={props.currentTheme === "light"}
-                    icon={<SunMedium size={16} />}
+                    icon={<SunMedium size={14} />}
                     label="Light"
-                    description="Higher-contrast paper surfaces for reviews and demos."
+                    description="Crisp paper surfaces and hairline grids for reviews and demos."
                     onClick={() => props.onThemeChange("light")}
+                  />
+                  <PreferenceOption
+                    active={props.currentTheme === "dark"}
+                    icon={<MoonStar size={14} />}
+                    label="Dark"
+                    description="Low-glare obsidian surfaces for focused workflow editing."
+                    onClick={() => props.onThemeChange("dark")}
                   />
                 </div>
               </div>
@@ -195,20 +224,20 @@ export function ProfileSection(props: ProfileSectionProps) {
               <hr className={dividerClassName} />
 
               <div>
-                <p className={overlineClassName}>Preferred Landing Section</p>
+                <p className={groupLabelClassName}>Default landing section</p>
                 <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
-                  <PreferenceButton
+                  <PreferenceOption
                     active={props.preferredHomeSection === "pipelines"}
-                    icon={<GitBranch size={16} />}
+                    icon={<GitBranch size={14} />}
                     label="Pipelines"
-                    description="Open the DAG builder by default."
+                    description="Open the visual DAG builder by default."
                     onClick={() => props.onPreferredHomeSectionChange("pipelines")}
                   />
-                  <PreferenceButton
+                  <PreferenceOption
                     active={props.preferredHomeSection === "workflows"}
-                    icon={<Activity size={16} />}
+                    icon={<Activity size={14} />}
                     label="Workflows"
-                    description="Start from run monitoring and status."
+                    description="Start from run monitoring and template management."
                     onClick={() => props.onPreferredHomeSectionChange("workflows")}
                   />
                 </div>
@@ -217,18 +246,18 @@ export function ProfileSection(props: ProfileSectionProps) {
               <hr className={dividerClassName} />
 
               <div>
-                <p className={overlineClassName}>Preferred Pipeline Workspace</p>
+                <p className={groupLabelClassName}>Default pipeline workspace</p>
                 <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
-                  <PreferenceButton
+                  <PreferenceOption
                     active={props.preferredPipelineView === "pipeline"}
-                    icon={<GitBranch size={16} />}
+                    icon={<GitBranch size={14} />}
                     label="Pipeline DAG"
                     description="Keep the graph editor front and center."
                     onClick={() => props.onPreferredPipelineViewChange("pipeline")}
                   />
-                  <PreferenceButton
+                  <PreferenceOption
                     active={props.preferredPipelineView === "logs"}
-                    icon={<Terminal size={16} />}
+                    icon={<Terminal size={14} />}
                     label="Execution Logs"
                     description="Bias the workspace toward operational debugging."
                     onClick={() => props.onPreferredPipelineViewChange("logs")}
@@ -238,17 +267,17 @@ export function ProfileSection(props: ProfileSectionProps) {
             </div>
           </section>
 
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-5">
             <section className={cardClassName}>
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3">
                 <div>
                   <h2 className={cardTitleClassName}>Argo Context</h2>
                   <p className={cardSubtitleClassName}>Runtime metadata available to this builder session.</p>
                 </div>
-                <div>
-                  <ContextRow label="Namespace scope" value={props.namespaceScope} />
-                  <ContextRow label="Workflow namespace" value={props.workflowNamespace} />
-                  <ContextRow label="Workflow entrypoint" value={props.entrypoint} />
+                <div className="rounded-[10px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-3.5">
+                  <ContextRow label="Namespace scope" value={props.namespaceScope} mono />
+                  <ContextRow label="Workflow namespace" value={props.workflowNamespace} mono />
+                  <ContextRow label="Workflow entrypoint" value={props.entrypoint} mono />
                   <ContextRow label="Workflow status" value={props.workflowStatus} />
                   <ContextRow label="Active session" value={props.activeSessionName ?? "Draft 1"} />
                   <ContextRow label="Open sessions" value={String(props.sessionCount)} />
@@ -258,33 +287,33 @@ export function ProfileSection(props: ProfileSectionProps) {
             </section>
 
             <section className={cardClassName}>
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3.5">
                 <div>
                   <h2 className={cardTitleClassName}>Access Snapshot</h2>
                   <p className={cardSubtitleClassName}>
                     Effective capabilities and feature gates for the current profile.
                   </p>
                 </div>
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2.5">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2">
                   {capabilityItems.map((item) => (
                     <div
                       key={item.label}
                       className={cn(
-                        "flex items-center gap-2 rounded-2xl border border-[rgb(var(--wb-color-border-subtle)/0.74)] px-3 py-2.5",
+                        "flex items-center gap-2 rounded-lg border px-3 py-2 text-[12.5px] font-medium",
                         item.enabled
-                          ? "bg-[rgb(var(--wb-color-status-success)/0.08)]"
-                          : "bg-[rgb(var(--wb-color-text-secondary)/0.06)]",
+                          ? "border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] text-[rgb(var(--wb-node-green-fg))]"
+                          : "border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] text-[rgb(var(--wb-color-text-muted))]",
                       )}
                     >
-                      {item.enabled ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-                      <span className="text-sm font-semibold">{item.label}</span>
+                      {item.enabled ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                      <span>{item.label}</span>
                     </div>
                   ))}
                 </div>
-                <div className="rounded-xl border border-dashed border-[rgb(var(--wb-color-border-subtle)/0.92)] px-3 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <Settings size={16} className="shrink-0" />
-                    <p className="text-sm text-[rgb(var(--wb-color-text-secondary))]">
+                <div className="rounded-lg border border-dashed border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] px-3 py-2.5">
+                  <div className="flex items-start gap-2">
+                    <Settings size={14} className="mt-0.5 shrink-0 text-[rgb(var(--wb-color-text-muted))]" />
+                    <p className="text-[12px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
                       Identity fields like email, groups, or SSO claims are not exposed by the current
                       shell contract yet, so this profile focuses on the execution context the app can
                       show accurately today.
@@ -295,52 +324,58 @@ export function ProfileSection(props: ProfileSectionProps) {
             </section>
 
             <section className={cardClassName}>
-              <div className="flex flex-col gap-4">
-                <div>
-                  <h2 className={cardTitleClassName}>Browser Notifications</h2>
-                  <p className={cardSubtitleClassName}>Local browser alerts for workflow runs.</p>
+              <div className="flex flex-col gap-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className={cardTitleClassName}>Browser Notifications</h2>
+                    <p className={cardSubtitleClassName}>Local browser alerts for workflow runs.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <PlatformStatusBadge
+                      dot
+                      tone={
+                        props.notificationPermission === "granted"
+                          ? "success"
+                          : props.notificationPermission === "denied"
+                            ? "danger"
+                            : "warning"
+                      }
+                    >
+                      Permission {props.notificationPermission}
+                    </PlatformStatusBadge>
+                    <PlatformStatusBadge tone={props.notificationPreferences.muteAll ? "warning" : "info"}>
+                      {props.notificationPreferences.muteAll ? "Muted" : "Active"}
+                    </PlatformStatusBadge>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <PlatformStatusBadge
-                    tone={
-                      props.notificationPermission === "granted"
-                        ? "success"
-                        : props.notificationPermission === "denied"
-                          ? "danger"
-                          : "warning"
-                    }
-                  >
-                    Permission {props.notificationPermission}
-                  </PlatformStatusBadge>
-                  <PlatformStatusBadge tone={props.notificationPreferences.muteAll ? "warning" : "info"}>
-                    {props.notificationPreferences.muteAll ? "Muted" : "Active"}
-                  </PlatformStatusBadge>
-                </div>
-
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2.5">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2">
                   {(
                     [
                       ["workflowSucceeded", "Workflow success"],
                       ["workflowFailed", "Workflow failure"],
                     ] as Array<[BrowserNotificationCategory, string]>
-                  ).map(([category, label]) => (
-                    <Button
-                      key={category}
-                      type="button"
-                      variant={props.notificationPreferences.categories[category] ? "default" : "outline"}
-                      onClick={() => toggleNotificationCategory(category)}
-                      className="justify-start"
-                    >
-                      <Bell size={14} />
-                      {label}
-                    </Button>
-                  ))}
+                  ).map(([category, label]) => {
+                    const enabled = props.notificationPreferences.categories[category];
+                    return (
+                      <Button
+                        key={category}
+                        type="button"
+                        variant={enabled ? "default" : "outline"}
+                        onClick={() => toggleNotificationCategory(category)}
+                        className="justify-start"
+                      >
+                        <Bell size={13} />
+                        {label}
+                      </Button>
+                    );
+                  })}
                 </div>
 
-                <div className="flex flex-col gap-2.5 sm:flex-row">
+                <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
                   <Button
                     type="button"
+                    size="sm"
                     variant={props.notificationPreferences.muteAll ? "default" : "outline"}
                     onClick={() =>
                       props.onNotificationPreferencesChange({
@@ -351,10 +386,10 @@ export function ProfileSection(props: ProfileSectionProps) {
                   >
                     {props.notificationPreferences.muteAll ? "Unmute all" : "Mute all"}
                   </Button>
-                  <Button type="button" variant="outline" onClick={props.onRequestNotificationPermission}>
+                  <Button type="button" size="sm" variant="outline" onClick={props.onRequestNotificationPermission}>
                     Request permission
                   </Button>
-                  <Button type="button" variant="outline" onClick={props.onSendTestNotification}>
+                  <Button type="button" size="sm" variant="outline" onClick={props.onSendTestNotification}>
                     Send test notification
                   </Button>
                 </div>
