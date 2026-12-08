@@ -68,10 +68,11 @@ export function PlatformRail(props: {
         onClick={item.onClick}
         data-testid={`platform-rail-item-${item.id}`}
         aria-label={item.label}
+        aria-current={item.active ? "page" : undefined}
         className={cn(
           "relative h-8 w-8 rounded-[8px]",
           item.active
-            ? "bg-[rgb(var(--wb-color-bg-surface-active))] text-[rgb(var(--wb-color-text-primary))] hover:bg-[rgb(var(--wb-color-bg-surface-active))] hover:text-[rgb(var(--wb-color-text-primary))]"
+            ? "border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control hover:bg-[rgb(var(--wb-color-bg-surface))] hover:text-[rgb(var(--wb-color-text-primary))]"
             : "text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
         )}
       >
