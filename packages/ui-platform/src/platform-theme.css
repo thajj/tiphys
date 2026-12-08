@@ -9,15 +9,55 @@ body {
   margin: 0;
 }
 
+.wb-platform-surface {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  caret-color: rgb(var(--wb-color-accent-primary));
+}
+
+.wb-platform-surface ::selection {
+  background-color: rgb(var(--wb-color-accent-primary) / 0.16);
+  color: rgb(var(--wb-color-text-primary));
+}
+
+/* Attio Workflows crisp paper-white / dark obsidian dot-matrix canvas */
 .wb-grid-surface {
-  background-color: rgb(var(--wb-color-bg-base));
+  background-color: rgb(var(--wb-color-bg-surface));
   background-image: radial-gradient(
     circle,
-    rgba(var(--wb-color-grid-major), 0.55) 1px,
+    rgb(var(--wb-color-grid-major) / 0.52) 1px,
     transparent 1px
   );
-  background-size: 18px 18px;
+  background-size: 16px 16px;
   background-position: 0 0;
+}
+
+.wb-shadow-e1 {
+  box-shadow: var(--wb-shadow-e1);
+}
+
+.wb-shadow-control {
+  box-shadow: var(--wb-shadow-control);
+}
+
+.wb-shadow-popover {
+  box-shadow: var(--wb-shadow-popover);
+}
+
+.wb-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3125rem;
+  border-radius: 5px;
+  border: 1px solid rgb(var(--wb-color-border-subtle));
+  background: rgb(var(--wb-color-bg-surface-subtle));
+  color: rgb(var(--wb-color-text-muted));
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .no-scrollbar {
@@ -34,10 +74,10 @@ body {
 .wb-theme-transition textarea,
 .wb-theme-transition select {
   transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms ease;
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .wb-tokenized-panel {
@@ -48,16 +88,21 @@ body {
 .wb-tokenized-panel input,
 .wb-tokenized-panel textarea,
 .wb-tokenized-panel select {
-  /* Match canvas/library search inputs: soft resting border, no forced ring kill. */
-  background-color: rgb(var(--wb-color-bg-base));
-  border-color: rgb(var(--wb-color-border-subtle) / 0.38);
+  background-color: rgb(var(--wb-color-bg-surface));
+  border-color: rgb(var(--wb-color-border-subtle));
   color: rgb(var(--wb-color-text-primary));
+}
+
+.wb-tokenized-panel input:hover:not(:disabled),
+.wb-tokenized-panel textarea:hover:not(:disabled),
+.wb-tokenized-panel select:hover:not(:disabled) {
+  border-color: rgb(var(--wb-color-border-strong));
 }
 
 .wb-tokenized-panel input:focus-visible,
 .wb-tokenized-panel textarea:focus-visible,
 .wb-tokenized-panel select:focus-visible {
-  border-color: rgb(var(--wb-color-border-subtle) / 0.7);
+  border-color: rgb(var(--wb-color-accent-primary));
 }
 
 .wb-tokenized-panel input::placeholder,
@@ -65,16 +110,17 @@ body {
   color: rgb(var(--wb-color-text-muted));
 }
 
+/* React Flow crisp Attio edges & handles */
 .react-flow__edge.animated path,
 .react-flow__edge-path.animated,
 path.react-flow__edge-path.animated {
   stroke-dasharray: 5;
-  animation: dashdraw 0.5s linear infinite;
+  animation: dashdraw 0.55s linear infinite;
 }
 
 .react-flow__connection-path {
   stroke: rgb(var(--wb-color-accent-primary));
-  stroke-width: 2px;
+  stroke-width: 1.75px;
 }
 
 .react-flow__handle.connecting {
@@ -92,11 +138,11 @@ path.react-flow__edge-path.animated {
 .react-flow__handle {
   /* React Flow measures these bounds to anchor edges. Animating or scaling the
      handle transform leaves cached endpoints between the old and new positions. */
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .react-flow__handle:hover {
-  box-shadow: 0 0 0 3px rgb(var(--wb-color-accent-primary) / 0.35);
+  box-shadow: 0 0 0 3px rgb(var(--wb-color-accent-primary) / 0.22);
 }
 
 .react-flow__edgeupdater {
@@ -118,8 +164,9 @@ path.react-flow__edge-path.animated {
 
 .react-flow__panel.react-flow__controls,
 .react-flow__panel.react-flow__minimap {
-  border-color: rgb(var(--wb-color-border-subtle) / 0.26) !important;
-  background: rgb(var(--wb-color-bg-surface) / 0.94) !important;
+  border-color: rgb(var(--wb-color-border-subtle)) !important;
+  background: rgb(var(--wb-color-bg-surface) / 0.96) !important;
+  box-shadow: var(--wb-shadow-control) !important;
 }
 
 .react-flow__controls {
@@ -131,8 +178,10 @@ path.react-flow__edge-path.animated {
   background: transparent !important;
   color: rgb(var(--wb-color-text-secondary)) !important;
   border: 0 !important;
-  border-bottom: 1px solid rgb(var(--wb-color-border-subtle) / 0.22) !important;
+  border-bottom: 1px solid rgb(var(--wb-color-border-hairline)) !important;
   box-shadow: none !important;
+  width: 28px !important;
+  height: 28px !important;
 }
 
 .react-flow__controls-button:last-child {
@@ -140,12 +189,14 @@ path.react-flow__edge-path.animated {
 }
 
 .react-flow__controls-button:hover {
-  background: rgb(var(--wb-color-bg-surface-hover) / 0.86) !important;
+  background: rgb(var(--wb-color-bg-surface-hover)) !important;
   color: rgb(var(--wb-color-text-primary)) !important;
 }
 
 .react-flow__controls-button svg {
   fill: currentColor;
+  max-width: 12px;
+  max-height: 12px;
 }
 
 .react-flow__minimap {
@@ -155,16 +206,17 @@ path.react-flow__edge-path.animated {
 .react-flow__minimap svg {
   display: block;
   border-radius: inherit;
-  background: rgb(var(--wb-color-bg-surface-hover) / 0.72);
+  background: rgb(var(--wb-color-bg-base));
 }
 
 .react-flow__minimap-mask {
-  fill: rgb(var(--wb-color-bg-base) / 0.66);
+  fill: rgb(var(--wb-color-bg-surface-active) / 0.55);
 }
 
+/* Subtle Attio-style scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -172,10 +224,10 @@ path.react-flow__edge-path.animated {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(var(--wb-color-border-strong));
+  background: rgb(var(--wb-color-border-strong) / 0.55);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--wb-color-text-muted));
+  background: rgb(var(--wb-color-text-muted) / 0.75);
 }
