@@ -46,19 +46,21 @@ export function Dialog(props: DialogProps) {
         if (event.target === dialogRef.current) props.onClose();
       }}
       className={cn(
-        "m-auto w-[min(100%,32rem)] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[rgb(var(--wb-color-border-subtle)/0.9)] bg-[rgb(var(--wb-color-bg-surface))] p-0 text-[rgb(var(--wb-color-text-primary))] shadow-2xl backdrop:bg-black/45 open:flex open:flex-col",
+        "m-auto w-[min(100%,30rem)] max-w-[calc(100vw-1.5rem)] rounded-xl border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-0 text-[rgb(var(--wb-color-text-primary))] wb-shadow-popover backdrop:bg-black/35 backdrop:backdrop-blur-[2px] open:flex open:flex-col",
         props.fullScreenOnMobile && "max-sm:h-full max-sm:w-full max-sm:max-w-none max-sm:rounded-none",
         props.className,
       )}
     >
       {(props.title || props.description) && (
-        <div className="flex items-start justify-between gap-3 border-b border-[rgb(var(--wb-color-border-subtle)/0.8)] px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[rgb(var(--wb-color-border-hairline))] px-5 py-3.5">
           <div className="min-w-0">
             {props.title ? (
-              <h2 id={titleId} className="text-lg font-bold tracking-tight">{props.title}</h2>
+              <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.015em] text-[rgb(var(--wb-color-text-primary))]">
+                {props.title}
+              </h2>
             ) : null}
             {props.description ? (
-              <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
+              <p id={descriptionId} className="mt-1 text-[13px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
                 {props.description}
               </p>
             ) : null}
@@ -68,9 +70,9 @@ export function Dialog(props: DialogProps) {
             size="icon-sm"
             aria-label="Close dialog"
             onClick={props.onClose}
-            className="shrink-0"
+            className="shrink-0 text-[rgb(var(--wb-color-text-muted))]"
           >
-            <X size={16} />
+            <X size={15} />
           </Button>
         </div>
       )}
@@ -78,7 +80,7 @@ export function Dialog(props: DialogProps) {
         {props.children}
       </div>
       {props.footer ? (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[rgb(var(--wb-color-border-subtle)/0.8)] px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-5 py-3">
           {props.footer}
         </div>
       ) : null}

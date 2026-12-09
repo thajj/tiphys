@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { useMonaco } from "@monaco-editor/react";
 import type { editor as MonacoEditor } from "monaco-editor";
 import { Check, Copy, Download, Edit2, Info, Save, WandSparkles, X } from "lucide-react";
-import { PlatformStatusBadge, usePlatformTheme } from "@tiphys/ui-platform";
+import { Button, PlatformStatusBadge, usePlatformTheme } from "@tiphys/ui-platform";
 import { ensureMonacoYaml } from "../yaml/monacoYaml";
 
 type FeedbackTone = "success" | "warning" | "danger" | "info";
@@ -39,13 +39,13 @@ type MonacoMarker = {
 
 const messageToneClasses: Record<FeedbackTone, string> = {
   success:
-    "border-[rgba(34,197,94,0.28)] bg-[rgba(34,197,94,0.12)] text-[rgb(var(--wb-color-status-success))]",
+    "border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] text-[rgb(var(--wb-node-green-fg))]",
   warning:
-    "border-[rgba(245,158,11,0.28)] bg-[rgba(245,158,11,0.12)] text-[rgb(var(--wb-color-status-warning))]",
+    "border-[rgb(var(--wb-node-amber-border))] bg-[rgb(var(--wb-node-amber-bg))] text-[rgb(var(--wb-node-amber-fg))]",
   danger:
-    "border-[rgba(239,68,68,0.28)] bg-[rgba(239,68,68,0.12)] text-[rgb(var(--wb-color-status-error))]",
+    "border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] text-[rgb(var(--wb-color-status-error))]",
   info:
-    "border-[rgb(var(--wb-color-border-strong)/0.5)] bg-[rgb(var(--wb-color-bg-surface-hover))] text-[rgb(var(--wb-color-text-secondary))]",
+    "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] text-[rgb(var(--wb-color-text-secondary))]",
 };
 
 export function YamlDocumentEditor(props: YamlDocumentEditorProps) {
@@ -207,117 +207,125 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
         : "success";
 
   return (
-    <div
-      className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[rgb(var(--wb-color-border-subtle)/0.7)] bg-[rgb(var(--wb-color-bg-surface))] ${
-        props.compact ? "" : "shadow-[0_18px_32px_rgba(15,23,42,0.08)]"
-      }`}
-    >
-      <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.65)] px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-[rgb(var(--wb-color-text-primary))]">
-                {props.title}
-              </h3>
-              <PlatformStatusBadge tone={isEditing ? "warning" : "info"}>
-                {isEditing ? "Editing" : "Read only"}
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]">
+      <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-3.5 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+              {props.title}
+            </h3>
+            {isEditing ? (
+              <PlatformStatusBadge dot tone="warning">
+                Editing
               </PlatformStatusBadge>
-              {props.schemaLabel ? (
-                <PlatformStatusBadge tone={validationTone}>
-                  {props.schemaLabel}
-                </PlatformStatusBadge>
-              ) : null}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[rgb(var(--wb-color-text-secondary))]">
-              <PlatformStatusBadge tone={markerSummary.errors > 0 ? "danger" : "success"}>
-                {markerSummary.errors} errors
-              </PlatformStatusBadge>
-              <PlatformStatusBadge tone={markerSummary.warnings > 0 ? "warning" : "default"}>
-                {markerSummary.warnings} warnings
-              </PlatformStatusBadge>
-              {props.helpText ? <span>{props.helpText}</span> : null}
-              {canEdit && isEditing ? (
-                <span>Autocomplete: `Ctrl+Space` • Format: `Shift+Alt+F`</span>
-              ) : null}
-            </div>
+            ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span title={props.schemaLabel ? `Validated against ${props.schemaLabel}` : undefined}>
+              <PlatformStatusBadge tone={validationTone}>
+                {markerSummary.errors} errors
+              </PlatformStatusBadge>
+            </span>
+            {markerSummary.warnings > 0 ? (
+              <PlatformStatusBadge tone="warning">
+                {markerSummary.warnings} warnings
+              </PlatformStatusBadge>
+            ) : null}
+            {props.onClose ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={props.onClose}
+                aria-label="Close YAML editor"
+              >
+                <X size={14} />
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {isEditing ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => void handleFormat()}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
-                >
-                  <WandSparkles size={14} />
-                  Format
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  className="rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   onClick={() => void handleApply()}
                   disabled={!canApply}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[rgb(var(--wb-color-accent-primary))] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
-                  <Save size={14} />
+                  <Save size={12} />
                   {isApplying ? "Applying…" : props.applyLabel || "Apply"}
-                </button>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleFormat()}
+                >
+                  <WandSparkles size={12} />
+                  Format
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleCancel}
+                >
+                  Cancel
+                </Button>
               </>
             ) : canEdit ? (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={() => {
                   setFeedback(null);
                   setIsEditing(true);
                 }}
-                className="inline-flex items-center gap-2 rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
               >
-                <Edit2 size={14} />
+                <Edit2 size={12} />
                 Edit
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-2 rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? "Copied" : "Copy"}
-            </button>
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="inline-flex items-center gap-2 rounded-lg border border-[rgb(var(--wb-color-border-strong))] px-3 py-2 text-sm text-[rgb(var(--wb-color-text-primary))]"
-            >
-              <Download size={14} />
-              Download
-            </button>
-            {props.onClose ? (
-              <button
-                type="button"
-                onClick={props.onClose}
-                className="rounded-lg border border-[rgb(var(--wb-color-border-strong))] p-2 text-[rgb(var(--wb-color-text-primary))]"
-              >
-                <X size={14} />
-              </button>
+              </Button>
             ) : null}
           </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleCopy()}
+            >
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+              {copied ? "Copied" : "Copy"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleDownload}
+            >
+              <Download size={12} />
+              Download
+            </Button>
+          </div>
         </div>
+
+        {canEdit && isEditing ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[rgb(var(--wb-color-text-muted))]">
+            <span className="inline-flex items-center gap-1">
+              Autocomplete <kbd className="wb-kbd">Ctrl+Space</kbd>
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              Format <kbd className="wb-kbd">Shift+Alt+F</kbd>
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {props.notice ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.65)] px-4 py-3">
+        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
           <div
             role="alert"
-            className={`rounded-xl border px-3 py-2 text-sm ${messageToneClasses[props.notice.tone]}`}
+            className={`rounded-lg border px-3 py-2 text-[12.5px] ${messageToneClasses[props.notice.tone]}`}
           >
             {props.notice.message}
           </div>
@@ -325,9 +333,9 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
       ) : null}
 
       {feedback ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.65)] px-4 py-3">
+        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
           <div
-            className={`rounded-xl border px-3 py-2 text-sm ${messageToneClasses[feedback.tone]}`}
+            className={`rounded-lg border px-3 py-2 text-[12.5px] ${messageToneClasses[feedback.tone]}`}
           >
             {feedback.message}
           </div>
@@ -335,21 +343,21 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
       ) : null}
 
       {detailMarkers.length > 0 ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.65)] px-4 py-3">
+        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
           <div
-            className={`rounded-xl border px-3 py-3 text-sm ${
+            className={`rounded-lg border px-3 py-2.5 text-[12.5px] ${
               markerSummary.errors > 0
                 ? messageToneClasses.danger
                 : messageToneClasses.warning
             }`}
           >
-            <div className="flex items-center gap-2 font-semibold">
-              <Info size={14} />
+            <div className="flex items-center gap-1.5 font-medium">
+              <Info size={13} />
               {markerSummary.errors > 0
                 ? "Resolve YAML errors before applying changes."
                 : "Review YAML warnings before applying changes."}
             </div>
-            <ul className="mt-2 space-y-1 text-xs leading-6">
+            <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] leading-5">
               {detailMarkers.map((marker, index) => (
                 <li key={`${marker.message}-${marker.startLineNumber}-${index}`}>
                   Line {marker.startLineNumber}, col {marker.startColumn}: {marker.message}
@@ -358,15 +366,9 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
             </ul>
           </div>
         </div>
-      ) : canEdit && !isEditing ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-subtle)/0.65)] px-4 py-3">
-          <div className={`rounded-xl border px-3 py-2 text-sm ${messageToneClasses.success}`}>
-            YAML is valid and ready for edits. Use Edit to switch into autocomplete and validation mode.
-          </div>
-        </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-base))]">
+      <div className="min-h-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]">
         <Editor
           beforeMount={(instance) => {
             ensureMonacoYaml(instance);
@@ -388,6 +390,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
             automaticLayout: true,
             domReadOnly: !isEditing || props.readOnly,
             folding: true,
+            fontSize: 12.5,
             formatOnPaste: isEditing,
             formatOnType: isEditing,
             glyphMargin: true,
