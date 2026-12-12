@@ -1,37 +1,31 @@
 import React, { memo, useLayoutEffect } from 'react';
-import { Handle, Position, NodeProps, useReactFlow, useUpdateNodeInternals } from 'reactflow';
+import { Handle, Position, NodeProps, useReactFlow, useStore, useUpdateNodeInternals } from 'reactflow';
 import {
-  Box, FileJson, Check, X, Loader2,
+  Box, FileJson, Check, Loader2,
   PauseCircle, Database, Globe, Layers, Split, Repeat,
   ChevronDown, ChevronRight, GitBranch
 } from 'lucide-react';
-import type { FlowNodeData } from '@tiphys/workflow-domain';
+import type { DryRunPhase, FlowNodeData } from '@tiphys/workflow-domain';
 
-const StatusPill = ({ status }: { status?: string }) => {
+// Keep playback state out of React Flow node data and saved drafts.
+export const DryRunPhases = React.createContext<ReadonlyMap<string, DryRunPhase> | null>(null);
+
+const StatusPill = ({ status }: { status: DryRunPhase }) => {
   switch (status) {
     case 'Running':
       return (
         <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-blue-fg))] wb-shadow-control">
           <Loader2 className="h-2.5 w-2.5 animate-spin" />
-          Running
+          Simulating
         </span>
       );
     case 'Succeeded':
       return (
         <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-node-green-bg))] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-node-green-fg))] wb-shadow-control">
           <Check className="h-2.5 w-2.5 stroke-[2.5]" />
-          Completed
+          Simulated
         </span>
       );
-    case 'Failed':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-[7px] border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.12)] px-1.5 py-px text-[11px] font-medium leading-4 text-[rgb(var(--wb-color-status-error))] wb-shadow-control">
-          <X className="h-2.5 w-2.5 stroke-[2.5]" />
-          Failed
-        </span>
-      );
-    default:
-      return null;
   }
 };
 
@@ -78,7 +72,9 @@ const formatNodeType = (type: string) => {
 };
 
 const CustomNode = ({ id, data, selected, targetPosition = Position.Left, sourcePosition = Position.Right }: NodeProps<FlowNodeData>) => {
-  const { setNodes, getEdges } = useReactFlow();
+  const { setNodes } = useReactFlow();
+  const compact = useStore(state => state.transform[2] < 0.8);
+  const hasChildren = useStore(state => state.edges.some(edge => edge.source === id));
   const updateNodeInternals = useUpdateNodeInternals();
 
   useLayoutEffect(() => {
@@ -90,9 +86,7 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
   const isLoop = !!data.flowControl?.loop?.value;
   const displayImage = data.container?.image || data.script?.image;
 
-  const edges = getEdges();
-  const hasChildren = edges.some(e => e.source === id);
-  const showStatusPill = data.status === 'Running' || data.status === 'Succeeded' || data.status === 'Failed';
+  const phase = React.useContext(DryRunPhases)?.get(id);
 
   const toggleCollapse = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -105,7 +99,7 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
   };
 
   const handleBorderClass =
-    data.status === 'Succeeded'
+    phase === 'Succeeded'
       ? '!border-[rgb(var(--wb-color-status-success))]'
       : selected
         ? '!border-[rgb(var(--wb-color-accent-primary))]'
@@ -116,11 +110,9 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
 
   const cardBorderClass = selected
     ? 'border-[rgb(var(--wb-color-accent-primary))] shadow-[0_0_0_2px_rgb(var(--wb-color-accent-primary)/0.16),0_4px_12px_rgba(38,109,240,0.1)]'
-    : data.status === 'Succeeded'
+    : phase === 'Succeeded'
       ? 'border-[rgb(var(--wb-color-status-success)/0.65)] wb-shadow-e1'
-      : data.status === 'Failed'
-        ? 'border-[rgb(var(--wb-color-status-error)/0.65)] wb-shadow-e1'
-        : 'border-[rgb(var(--wb-color-border-subtle))] wb-shadow-e1 hover:border-[rgb(var(--wb-color-border-strong))]';
+      : 'border-[rgb(var(--wb-color-border-subtle))] wb-shadow-e1 hover:border-[rgb(var(--wb-color-border-strong))]';
 
   const subtitleText =
     data.description?.trim() ||
@@ -139,6 +131,7 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
 
   return (
     <div
+      title={compact ? subtitleText : undefined}
       className={`group relative w-[232px] rounded-xl border bg-[rgb(var(--wb-color-bg-surface))] transition-[border-color,box-shadow] duration-150 ${cardBorderClass}`}
     >
       <Handle
@@ -147,13 +140,13 @@ const CustomNode = ({ id, data, selected, targetPosition = Position.Left, source
         className={handleClass}
       />
 
-      {showStatusPill && (
-        <div className="pointer-events-none absolute -top-3 right-2.5 z-20 rounded-[7px] bg-[rgb(var(--wb-color-bg-surface))]">
-          <StatusPill status={data.status} />
+      {phase && (
+        <div className={`pointer-events-none absolute -top-3 right-2.5 z-20 rounded-[7px] bg-[rgb(var(--wb-color-bg-surface))] ${compact ? "origin-bottom-right scale-125" : ""}`}>
+          <StatusPill status={phase} />
         </div>
       )}
 
-      <div className="px-3 pb-2.5 pt-2.5">
+      <div className={compact ? "wb-compact-node px-3 py-2.5" : "px-3 py-2.5"}>
         <div className="flex items-center gap-2">
           <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border ${iconTone}`}>
             <NodeIcon type={data.type} size={13} />

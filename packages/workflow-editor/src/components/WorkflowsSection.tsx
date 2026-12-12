@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as yaml from "js-yaml";
 import type {
   Workflow,
@@ -32,7 +32,6 @@ import {
   RefreshCcw,
   Save,
   Search,
-  ShieldAlert,
   SlidersHorizontal,
   Tag,
   Trash2,
@@ -47,6 +46,7 @@ import { RunDetailsPanel } from "./RunDetailsPanel";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { YamlDocumentEditor } from "./YamlDocumentEditor";
 import { yamlModelPaths } from "../yaml/monacoYaml";
+import "./workflowOperations.css";
 
 const PHASE_OPTIONS: WorkflowPhase[] = ["Pending", "Running", "Succeeded", "Failed", "Error"];
 const yamlOptions = { indent: 2, lineWidth: -1, noRefs: true } as const;
@@ -164,28 +164,26 @@ const workflowMatchesSearch = (workflow: Workflow, search: string) => {
   return haystack.includes(search);
 };
 
+type RunNode = {
+  type?: string;
+  phase?: string;
+  outputs?: { parameters?: Array<{ name: string; value?: string }> };
+};
+
+const runNodes = (workflow: Workflow) =>
+  Object.values((workflow.status as { nodes?: Record<string, RunNode> } | undefined)?.nodes ?? {});
+
+const isSuspended = (workflow: Workflow) =>
+  workflow.spec?.suspend === true ||
+  runNodes(workflow).some(node => node.type === "Suspend" && node.phase === "Running");
+
 const getWorkflowOutputUri = (workflow: Workflow) => {
   const annotated = workflow.metadata.annotations?.["tiphys/output-uri"];
   if (annotated) {
     return annotated;
   }
 
-  const nodes = (
-    workflow.status as
-      | {
-          nodes?: Record<
-            string,
-            { outputs?: { parameters?: Array<{ name: string; value?: string }> } }
-          >;
-        }
-      | undefined
-  )?.nodes;
-
-  if (!nodes) {
-    return undefined;
-  }
-
-  for (const node of Object.values(nodes)) {
+  for (const node of runNodes(workflow)) {
     for (const parameter of node.outputs?.parameters || []) {
       if (parameter.name === "expected_output_uri" && parameter.value) {
         return parameter.value;
@@ -196,31 +194,29 @@ const getWorkflowOutputUri = (workflow: Workflow) => {
   return undefined;
 };
 
-const toTemplateYaml = (template: WorkflowTemplateSummary) => yaml.dump(template, yamlOptions);
+// The runtime may include the original YAML for display. It is not an Argo field.
+const templateDocument = ({ yaml: _source, ...document }: WorkflowTemplateSummary) => document;
 
 const parseTemplateYaml = (
   namespace: string,
   source: string,
   fallback: WorkflowTemplateSummary,
 ): WorkflowTemplateSummary => {
-  const parsed = (yaml.load(source) as Partial<WorkflowTemplateSummary> | undefined) || {};
+  const parsed = yaml.load(source) as Partial<WorkflowTemplateSummary> | undefined;
+  if (typeof parsed?.metadata?.name !== "string" || !parsed.metadata.name.trim() ||
+      !parsed.spec || typeof parsed.spec !== "object" || Array.isArray(parsed.spec) ||
+      (parsed.kind && parsed.kind !== "WorkflowTemplate")) {
+    throw new Error("Enter a WorkflowTemplate with a name and spec.");
+  }
   return {
     apiVersion: parsed.apiVersion || "argoproj.io/v1alpha1",
     kind: "WorkflowTemplate",
     metadata: {
-      ...fallback.metadata,
-      ...(parsed.metadata || {}),
+      ...parsed.metadata,
+      resourceVersion: fallback.metadata.resourceVersion,
       namespace,
-      name: parsed.metadata?.name || fallback.metadata.name,
     },
-    spec: {
-      ...fallback.spec,
-      ...(parsed.spec || {}),
-      entrypoint: parsed.spec?.entrypoint || fallback.spec.entrypoint,
-      templates: parsed.spec?.templates || fallback.spec.templates,
-    },
-    status: parsed.status || fallback.status,
-    yaml: source,
+    spec: parsed.spec,
   };
 };
 
@@ -230,12 +226,23 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
     !!getArgoUiBase() && runtime.shell.permissions.canOpenNativeArgoUi !== false;
   const canManageWorkflowTemplates =
     runtime.shell.featureFlags.workflowTemplateManagement !== false &&
-    runtime.shell.permissions.canManageWorkflowTemplates !== false;
+    (runtime.shell.permissions.canManageWorkflowTemplates ?? runtime.shell.permissions.canEditWorkflow);
+  const canSubmit = runtime.shell.permissions.canSubmitWorkflow;
 
   const [activeTab, setActiveTab] = useState<OperationsTab>("runs");
+  const section = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const inspectorTrigger = useRef<HTMLButtonElement | null>(null);
+  const focusRequest = useRef<"inspector" | "list" | null>(null);
   const [searchInput, setSearchInput] = useState("");
+  const [templateSearch, setTemplateSearch] = useState("");
   const [selectedPhases, setSelectedPhases] = useState<WorkflowPhase[]>([]);
   const [loadedWorkflows, setLoadedWorkflows] = useState<Workflow[]>([]);
+  const [nextCursor, setNextCursor] = useState<string>();
+  const loadedPages = useRef(1);
+  const fetchingRuns = useRef(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const focusNextRun = useRef<number | null>(null);
   const [selectedWorkflowName, setSelectedWorkflowName] = useState<string | null>(null);
   const [workflowsLoading, setWorkflowsLoading] = useState(true);
   const [workflowsError, setWorkflowsError] = useState<string | null>(null);
@@ -243,14 +250,15 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
   const [workflowTemplates, setWorkflowTemplates] = useState<WorkflowTemplateSummary[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState<string | null>(null);
-  const [templateActionError, setTemplateActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingYaml, setEditingYaml] = useState(false);
   const [selectedTemplateName, setSelectedTemplateName] = useState<string | null>(null);
   const [templateDraft, setTemplateDraft] = useState<WorkflowTemplateSummary>(() =>
     createBlankTemplate(props.namespace),
   );
-  const [templateYaml, setTemplateYaml] = useState(() =>
-    toTemplateYaml(createBlankTemplate(props.namespace)),
-  );
+  const templateYaml = useMemo(() => yaml.dump(templateDraft, yamlOptions), [templateDraft]);
 
   const [confirmationDialog, setConfirmationDialog] = useState<{
     title: string;
@@ -262,19 +270,52 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
 
   const previousWorkflowStatusRef = useRef<Record<string, string>>({});
   const normalizedSearch = useMemo(() => searchInput.trim().toLowerCase(), [searchInput]);
+  const query = activeTab === "runs" ? searchInput : templateSearch;
+  const setQuery = activeTab === "runs" ? setSearchInput : setTemplateSearch;
+  const clearSearch = () => {
+    setQuery("");
+    searchField.current?.focus();
+  };
 
-  const applyTemplateDraft = useCallback((next: WorkflowTemplateSummary) => {
-    setTemplateDraft(next);
-    setTemplateYaml(toTemplateYaml(next));
-  }, []);
+  const inspect = (trigger: HTMLButtonElement | null) => {
+    inspectorTrigger.current = trigger;
+    focusRequest.current = "inspector";
+  };
 
-  const loadRuns = useCallback(async () => {
-    setWorkflowsLoading(true);
+  const closeRun = () => {
+    focusRequest.current = "list";
+    setSelectedWorkflowName(null);
+  };
+
+  const openTemplate = (template?: WorkflowTemplateSummary) => {
+    setSelectedTemplateName(template?.metadata.name ?? null);
+    setTemplateDraft(template ? templateDocument(template) : createBlankTemplate(props.namespace));
+    setEditingYaml(false);
+    setActionError(null);
+    setEditorOpen(true);
+  };
+
+  const closeTemplate = () => {
+    focusRequest.current = "list";
+    setSelectedTemplateName(null);
+    setEditingYaml(false);
+    setActionError(null);
+    setEditorOpen(false);
+  };
+
+  const runsRequest = useRef(0);
+  const loadRuns = useCallback(async (mode: "reset" | "refresh" | "more" = "reset", after?: string) => {
+    const request = ++runsRequest.current;
+    fetchingRuns.current = true;
+    setWorkflowsLoading(mode === "reset");
+    setLoadingMore(mode === "more");
     setWorkflowsError(null);
     try {
       const items: Workflow[] = [];
-      let cursor: string | undefined;
+      let cursor = after;
       let pages = 0;
+      // Poll the same pages so an older run stays open while its status changes.
+      const minimumPages = mode === "refresh" ? loadedPages.current : 1;
       do {
         const page = await argoService.listWorkflowPage({
           namespace: props.namespace,
@@ -282,46 +323,51 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
           phases: selectedPhases,
           cursor,
         } satisfies WorkflowListQuery);
+        if (request !== runsRequest.current) return;
         items.push(...page.items);
-        cursor = page.nextCursor;
+        cursor = page.nextCursor === cursor ? undefined : page.nextCursor;
         pages += 1;
-        if (!normalizedSearch) {
-          break;
-        }
-        const matched = items.some((workflow) => workflowMatchesSearch(workflow, normalizedSearch));
-        if (matched || !cursor || pages >= 10) {
+        if (pages >= minimumPages && (!normalizedSearch || pages >= 10 ||
+          items.some((workflow) => workflowMatchesSearch(workflow, normalizedSearch)))) {
           break;
         }
       } while (cursor);
-      setLoadedWorkflows(dedupeWorkflows(items));
+      loadedPages.current = mode === "more" ? loadedPages.current + pages : pages;
+      setNextCursor(cursor);
+      setLoadedWorkflows(previous => dedupeWorkflows(mode === "more" ? [...previous, ...items] : items));
     } catch (error) {
-      setLoadedWorkflows([]);
+      if (request !== runsRequest.current) return;
       setWorkflowsError(error instanceof Error ? error.message : "Failed to load workflow runs.");
     } finally {
-      setWorkflowsLoading(false);
+      if (request === runsRequest.current) {
+        fetchingRuns.current = false;
+        setWorkflowsLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [normalizedSearch, props.namespace, selectedPhases]);
 
+  const templatesRequest = useRef(0);
   const loadTemplates = useCallback(async () => {
+    const request = ++templatesRequest.current;
     setTemplatesLoading(true);
     setTemplatesError(null);
     try {
-      setWorkflowTemplates(await platformResourceService.listWorkflowTemplates(props.namespace));
+      const templates = await platformResourceService.listWorkflowTemplates(props.namespace);
+      if (request === templatesRequest.current) setWorkflowTemplates(templates);
     } catch (error) {
+      if (request !== templatesRequest.current) return;
       setWorkflowTemplates([]);
       setTemplatesError(error instanceof Error ? error.message : "Failed to load workflow templates.");
     } finally {
-      setTemplatesLoading(false);
+      if (request === templatesRequest.current) setTemplatesLoading(false);
     }
   }, [props.namespace]);
 
   useEffect(() => {
-    void loadRuns();
-  }, [loadRuns]);
-
-  useEffect(() => {
     if (activeTab === "templates") {
       void loadTemplates();
+      return () => { ++templatesRequest.current; };
     }
   }, [activeTab, loadTemplates]);
 
@@ -330,34 +376,46 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
       return;
     }
 
+    setNextCursor(undefined);
+    setWorkflowsError(null);
+    setWorkflowsLoading(true);
+    setLoadingMore(false);
+    const debounce = normalizedSearch ? window.setTimeout(() => void loadRuns(), 200) : undefined;
+    if (!normalizedSearch) void loadRuns();
     const interval = window.setInterval(() => {
-      void loadRuns();
+      if (!fetchingRuns.current) void loadRuns("refresh");
     }, 10000);
 
-    return () => window.clearInterval(interval);
-  }, [activeTab, loadRuns]);
+    return () => {
+      ++runsRequest.current;
+      window.clearTimeout(debounce);
+      window.clearInterval(interval);
+    };
+  }, [activeTab, loadRuns, normalizedSearch]);
 
-  const selectedWorkflow = useMemo(
-    () =>
-      loadedWorkflows.find((workflow) => workflow.metadata.name === selectedWorkflowName) || null,
-    [loadedWorkflows, selectedWorkflowName],
+  const filteredWorkflows = useMemo(
+    () => loadedWorkflows.filter((workflow) =>
+      (!selectedPhases.length || (workflow.status?.phase && selectedPhases.includes(workflow.status.phase))) &&
+      workflowMatchesSearch(workflow, normalizedSearch)),
+    [loadedWorkflows, normalizedSearch, selectedPhases],
   );
-  const selectedTemplate = useMemo(
-    () =>
-      workflowTemplates.find((template) => template.metadata.name === selectedTemplateName) ||
-      null,
-    [selectedTemplateName, workflowTemplates],
+  const selectedWorkflow = filteredWorkflows.find(workflow => workflow.metadata.name === selectedWorkflowName);
+  const filteredTemplates = useMemo(() => {
+    const search = templateSearch.trim().toLowerCase();
+    return workflowTemplates.filter(({ metadata, spec }) =>
+      !search || [metadata.name, spec.entrypoint || "main"].some(value => value.toLowerCase().includes(search)));
+  }, [workflowTemplates, templateSearch]);
+  const selectedTemplate = workflowTemplates.find(template => template.metadata.name === selectedTemplateName);
+  const unsaved = useMemo(() =>
+    editingYaml || !selectedTemplate || templateYaml !== yaml.dump(templateDocument(selectedTemplate), yamlOptions),
+    [editingYaml, selectedTemplate, templateYaml],
   );
-  useEffect(() => {
-    if (selectedTemplate) {
-      applyTemplateDraft(selectedTemplate);
-    } else if (!selectedTemplateName) {
-      applyTemplateDraft(createBlankTemplate(props.namespace));
-    }
-  }, [applyTemplateDraft, props.namespace, selectedTemplate, selectedTemplateName]);
+  const suspended = selectedWorkflow && isSuspended(selectedWorkflow);
+  const activeRun = selectedWorkflow?.status?.phase === "Running" ||
+    (suspended && selectedWorkflow?.status?.phase === "Pending");
 
   useEffect(() => {
-    if (!props.notificationPreferences) {
+    if (!props.notificationPreferences || runtime.shell.featureFlags.browserNotifications === false) {
       return;
     }
 
@@ -382,12 +440,27 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
       }
       previousWorkflowStatusRef.current[key] = next;
     }
-  }, [loadedWorkflows, props.notificationPreferences]);
+  }, [loadedWorkflows, props.notificationPreferences, runtime.shell.featureFlags.browserNotifications]);
 
-  const filteredWorkflows = useMemo(
-    () => loadedWorkflows.filter((workflow) => workflowMatchesSearch(workflow, normalizedSearch)),
-    [loadedWorkflows, normalizedSearch],
-  );
+  const inspectorOpen = activeTab === "runs" ? !!selectedWorkflow : editorOpen;
+  useLayoutEffect(() => {
+    if (focusRequest.current === "inspector" && inspectorOpen) {
+      section.current?.querySelector<HTMLButtonElement>('aside button[aria-label="Close inspector"]')?.focus();
+      focusRequest.current = null;
+    } else if (focusRequest.current === "list" && !inspectorOpen) {
+      const trigger = inspectorTrigger.current;
+      (trigger?.isConnected && !trigger.disabled ? trigger : searchField.current)?.focus();
+      focusRequest.current = null;
+    }
+  }, [inspectorOpen, selectedWorkflowName, selectedTemplateName, activeTab]);
+  useLayoutEffect(() => {
+    if (loadingMore || focusNextRun.current === null) return;
+    const firstNewRun = section.current
+      ?.querySelectorAll<HTMLButtonElement>(".wb-run-table tbody button")[focusNextRun.current];
+    if (firstNewRun) firstNewRun.focus();
+    else if (!nextCursor) searchField.current?.focus();
+    focusNextRun.current = null;
+  }, [loadingMore, nextCursor]);
   const openConfirmation = useCallback(
     (config: {
       title: string;
@@ -401,6 +474,20 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
     [],
   );
 
+  const performAction = async (action: () => Promise<void> | void) => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    setConfirmationDialog(null);
+    try {
+      await action();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Argo could not complete the request.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleResubmitWorkflow = async (workflow: Workflow) => {
     const nextWorkflow = {
       ...workflow,
@@ -413,65 +500,58 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
     } as unknown as Workflow;
 
     await argoService.submitWorkflow(workflow.metadata.namespace, nextWorkflow);
-    await loadRuns();
+    await loadRuns("refresh");
   };
 
   const handleTemplateYamlApply = async (nextYaml: string) => {
     const nextTemplate = parseTemplateYaml(props.namespace, nextYaml, templateDraft);
-    applyTemplateDraft(nextTemplate);
+    if (selectedTemplateName && nextTemplate.metadata.name !== selectedTemplateName) {
+      throw new Error("To use a different name, create a new template.");
+    }
+    setTemplateDraft(nextTemplate);
   };
 
   const handleTemplateSave = async () => {
-    setTemplateActionError(null);
-    try {
-      if (selectedTemplate) {
-        await platformResourceService.updateWorkflowTemplate(
-          props.namespace,
-          selectedTemplate.metadata.name,
-          templateDraft,
-        );
-      } else {
-        await platformResourceService.createWorkflowTemplate(props.namespace, templateDraft);
-        setSelectedTemplateName(templateDraft.metadata.name);
-      }
-      await loadTemplates();
-    } catch (error) {
-      setTemplateActionError(error instanceof Error ? error.message : "Failed to save template.");
-    }
+    const saved = selectedTemplateName
+      ? await platformResourceService.updateWorkflowTemplate(props.namespace, selectedTemplateName, templateDraft)
+      : await platformResourceService.createWorkflowTemplate(props.namespace, templateDraft);
+    openTemplate(saved);
+    await loadTemplates();
   };
 
-  const handleTemplateRun = async (name: string) => {
-    setTemplateActionError(null);
-    try {
-      await platformResourceService.runWorkflowTemplate(props.namespace, name);
-      setActiveTab("runs");
-      await loadRuns();
-    } catch (error) {
-      setTemplateActionError(error instanceof Error ? error.message : "Failed to run template.");
-    }
-  };
+  const handleTemplateRun = (name: string) => performAction(async () => {
+    const run = await platformResourceService.runWorkflowTemplate(props.namespace, name);
+    setSearchInput("");
+    setSelectedPhases([]);
+    setLoadedWorkflows(previous => dedupeWorkflows([run, ...previous]));
+    inspect(null);
+    setSelectedWorkflowName(run.metadata.name);
+    setActiveTab("runs");
+  });
 
   const tabs = [
     { id: "runs" as const, label: "Runs", icon: <Activity size={13} /> },
     { id: "templates" as const, label: "Templates", icon: <FolderCog size={13} /> },
   ];
 
-  const resourcePanelError = (message: string) => (
-    <div className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3 py-2 text-[12.5px] text-[rgb(var(--wb-color-status-error))]">
-      {message}
-    </div>
-  );
-
   return (
     <>
       <div
+        ref={section}
         data-testid="workflows-section"
-        className="flex h-full min-h-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]"
+        className="wb-operations flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]"
+        onKeyDown={event => {
+          if (event.key !== "Escape" || event.defaultPrevented || confirmationDialog || busy ||
+            !(event.target instanceof Element && event.target.closest("aside"))) return;
+          if (activeTab === "runs") closeRun();
+          else if (!unsaved) closeTemplate();
+          else return;
+          event.stopPropagation();
+        }}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* Attio-style workspace header */}
-          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-4">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="wb-operations-header flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-2 py-2 sm:px-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]">
                   <Activity size={13} />
@@ -485,7 +565,11 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => startTransition(() => setActiveTab(tab.id))}
+                    aria-pressed={activeTab === tab.id}
+                    onClick={() => startTransition(() => {
+                      setActionError(null);
+                      setActiveTab(tab.id);
+                    })}
                     className={cn(
                       "inline-flex h-[26px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150",
                       activeTab === tab.id
@@ -500,54 +584,63 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className={cn("flex min-w-0 items-center gap-2 max-sm:w-full", inspectorOpen && "wb-operations-behind-inspector")}>
+              <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-auto">
+                <Search
+                  size={13}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[rgb(var(--wb-color-text-muted))]"
+                />
+                <input
+                  ref={searchField}
+                  data-testid={activeTab === "runs" ? "workflows-search-input" : "templates-search-input"}
+                  aria-label={`Search ${activeTab}`}
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    if (activeTab === "runs") setSelectedWorkflowName(null);
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === "Escape" && query) {
+                      event.stopPropagation();
+                      clearSearch();
+                    }
+                  }}
+                  placeholder={`Search ${activeTab}…`}
+                  className="h-7 w-full rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] py-0 pl-8 pr-7 text-[12.5px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:bg-[rgb(var(--wb-color-bg-surface))] focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    aria-label={activeTab === "runs" ? "Clear run search" : "Clear template search"}
+                    onClick={clearSearch}
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]"
+                  >
+                    <X size={12} />
+                  </button>
+                ) : null}
+              </div>
               {activeTab === "runs" ? (
-                <>
-                  <div className="relative w-64 max-w-[40vw]">
-                    <Search
-                      size={13}
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[rgb(var(--wb-color-text-muted))]"
-                    />
-                    <input
-                      data-testid="workflows-search-input"
-                      value={searchInput}
-                      onChange={(event) => setSearchInput(event.target.value)}
-                      placeholder="Search runs…"
-                      className="h-7 w-full rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] py-0 pl-8 pr-7 text-[12.5px] text-[rgb(var(--wb-color-text-primary))] outline-none transition-colors placeholder:text-[rgb(var(--wb-color-text-muted))] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:border-[rgb(var(--wb-color-accent-primary))] focus-visible:bg-[rgb(var(--wb-color-bg-surface))] focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.2)]"
-                    />
-                    {searchInput ? (
-                      <button
-                        type="button"
-                        aria-label="Clear run search"
-                        onClick={() => setSearchInput("")}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]"
-                      >
-                        <X size={12} />
-                      </button>
-                    ) : null}
-                  </div>
-                  <Tooltip label="Refresh runs" side="bottom">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      aria-label="Refresh runs"
-                      onClick={() => void loadRuns()}
-                    >
-                      <RefreshCcw size={13} />
-                    </Button>
-                  </Tooltip>
-                </>
+                <Tooltip label="Refresh runs" side="bottom">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Refresh runs"
+                    onClick={() => void loadRuns("refresh")}
+                  >
+                    <RefreshCcw size={13} />
+                  </Button>
+                </Tooltip>
               ) : (
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    setSelectedTemplateName(null);
-                    applyTemplateDraft(createBlankTemplate(props.namespace));
+                  onClick={event => {
+                    inspect(event.currentTarget);
+                    openTemplate();
                   }}
-                  disabled={!canManageWorkflowTemplates}
+                  disabled={!canManageWorkflowTemplates || busy || (editorOpen && !selectedTemplateName)}
                 >
                   <Plus size={13} />
                   New template
@@ -556,12 +649,20 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
             </div>
           </div>
 
+          {actionError ? (
+            <div role="alert" className="flex items-center justify-between gap-2 break-words bg-[rgb(var(--wb-color-status-error)/0.08)] px-4 py-2 text-[12.5px] text-[rgb(var(--wb-color-status-error))]">
+              <span className="min-w-0">{actionError}</span>
+              <Button variant="ghost" size="icon-sm" aria-label="Dismiss error" onClick={() => setActionError(null)}>
+                <X size={14} />
+              </Button>
+            </div>
+          ) : null}
+
           {activeTab === "runs" ? (
             <div className="flex min-h-0 flex-1 overflow-hidden">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {/* Attio-style CRM view filter bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4 py-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+              <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", selectedWorkflow && "wb-operations-behind-inspector")}>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-2 py-2 sm:px-4">
+                  <div role="group" aria-label="Filter by status" className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 inline-flex items-center gap-1.5 text-[12px] font-medium text-[rgb(var(--wb-color-text-muted))]">
                       <SlidersHorizontal size={12} />
                       Status
@@ -579,13 +680,14 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                           type="button"
                           aria-pressed={active}
                           data-testid={`workflow-phase-filter-${phase}`}
-                          onClick={() =>
+                          onClick={() => {
+                            setSelectedWorkflowName(null);
                             setSelectedPhases((previous) =>
                               previous.includes(phase)
                                 ? previous.filter((value) => value !== phase)
                                 : [...previous, phase],
-                            )
-                          }
+                            );
+                          }}
                           className={cn(
                             "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary))]",
                             active
@@ -601,7 +703,10 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     {selectedPhases.length > 0 ? (
                       <button
                         type="button"
-                        onClick={() => setSelectedPhases([])}
+                        onClick={event => {
+                          setSelectedPhases([]);
+                          event.currentTarget.parentElement?.querySelector("button")?.focus();
+                        }}
                         className="ml-0.5 inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
                       >
                         <X size={12} />
@@ -609,42 +714,46 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                       </button>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2 text-[12px] tabular-nums text-[rgb(var(--wb-color-text-muted))]">
-                    <span>
+                  <div className="flex min-w-0 items-center gap-2 text-[12px] tabular-nums text-[rgb(var(--wb-color-text-muted))]">
+                    <span role="status" className="shrink-0">
                       {filteredWorkflows.length} {filteredWorkflows.length === 1 ? "run" : "runs"}
+                      {nextCursor && " loaded"}
                     </span>
                     <span className="h-3 w-px bg-[rgb(var(--wb-color-border-hairline))]" />
-                    <span className="font-mono text-[11.5px]">{props.namespace}</span>
+                    <span className="truncate font-mono text-[11.5px]" title={props.namespace}>{props.namespace}</span>
                   </div>
                 </div>
 
-                {workflowsLoading ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center text-[13px] text-[rgb(var(--wb-color-text-muted))]">
-                    Loading workflow runs…
-                  </div>
-                ) : workflowsError ? (
-                  <div className="p-4">
+                {workflowsError && (
+                  <div className="max-h-32 overflow-auto p-3 [overflow-wrap:anywhere]">
                     <div
+                      role="alert"
                       data-testid="workflow-error-banner"
                       className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3.5 py-2.5 text-[13px] text-[rgb(var(--wb-color-status-error))]"
                     >
                       {workflowsError}
                     </div>
                   </div>
-                ) : filteredWorkflows.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+                )}
+                {workflowsLoading && !filteredWorkflows.length ? (
+                  <div role="status" className="flex min-h-0 flex-1 items-center justify-center text-[13px] text-[rgb(var(--wb-color-text-muted))]">
+                    Loading workflow runs…
+                  </div>
+                ) : workflowsError && !filteredWorkflows.length ? null : filteredWorkflows.length === 0 ? (
+                  <div className="wb-operations-empty">
                     {normalizedSearch || selectedPhases.length > 0 ? (
                       <PlatformEmptyState
                         icon={<Activity size={20} />}
-                        title="No runs match these filters"
-                        body={`Clear your search or status filters to view workflow runs in ${props.namespace}.`}
+                        title={nextCursor ? "No matches in the loaded runs" : "No runs match these filters"}
+                        body={nextCursor ? "Load more runs to search older results." :
+                          `Clear your search or status filters to view workflow runs in ${props.namespace}.`}
                         action={
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setSearchInput("");
+                              clearSearch();
                               setSelectedPhases([]);
                             }}
                           >
@@ -657,7 +766,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                       <PlatformEmptyState
                         icon={<Activity size={20} />}
                         title="No workflow runs yet"
-                        body={`Execute a workflow from Pipelines to follow its live status and pod logs in ${props.namespace}.`}
+                        body={`Run a workflow in Pipelines to follow its status and pod logs in ${props.namespace}.`}
                         action={
                           props.onOpenPipelines ? (
                             <Button type="button" size="sm" onClick={props.onOpenPipelines}>
@@ -670,8 +779,8 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     )}
                   </div>
                 ) : (
-                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-[rgb(var(--wb-color-bg-surface))]">
-                    <Table>
+                  <div className="wb-operations-table custom-scrollbar min-h-0 flex-1 overflow-auto">
+                    <Table className="wb-run-table table-fixed">
                       <TableHeader className="sticky top-0 z-10">
                         <TableRow className="h-9 hover:bg-transparent">
                           <TableHead>
@@ -709,28 +818,31 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                               selectedWorkflowName === workflow.metadata.name ? "selected" : undefined
                             }
                             className="cursor-pointer"
-                            onClick={() => setSelectedWorkflowName(workflow.metadata.name)}
+                            onClick={event => {
+                              if (workflow.metadata.name === selectedWorkflowName) return;
+                              inspect(event.currentTarget.querySelector("button"));
+                              setSelectedWorkflowName(workflow.metadata.name);
+                            }}
                           >
-                            <TableCell className="max-w-[24rem] truncate font-medium">
+                            <TableCell className="font-medium">
                               <button
                                 type="button"
                                 aria-label={`Inspect workflow ${workflow.metadata.name}`}
                                 aria-pressed={selectedWorkflowName === workflow.metadata.name}
-                                className="max-w-full truncate rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setSelectedWorkflowName(workflow.metadata.name);
-                                }}
+                                className="max-w-full whitespace-normal rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors [overflow-wrap:anywhere] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
                               >
                                 {workflow.metadata.name}
                               </button>
+                              <span className="wb-operation-summary text-[11.5px] font-normal tabular-nums text-[rgb(var(--wb-color-text-muted))]">
+                                {formatRelativeTime(workflow.metadata.creationTimestamp)}
+                              </span>
                             </TableCell>
                             <TableCell>
                               <PlatformStatusBadge dot tone={getStatusTone(workflow.status?.phase)}>
-                                {workflow.status?.phase || "Unknown"}
+                                {workflow.status?.simulated ? "Preview only" : workflow.status?.phase || "Unknown"}
                               </PlatformStatusBadge>
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                               <span className="inline-flex items-center rounded-[6px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-1.5 py-0.5 font-mono text-[11.5px] text-[rgb(var(--wb-color-text-secondary))]">
                                 {workflow.metadata.namespace}
                               </span>
@@ -744,6 +856,24 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     </Table>
                   </div>
                 )}
+                {nextCursor && (
+                  <div className="flex shrink-0 justify-center border-t border-[rgb(var(--wb-color-border-hairline))] p-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-disabled={loadingMore}
+                      onBlur={() => { focusNextRun.current = null; }}
+                      onClick={() => {
+                        if (loadingMore) return;
+                        focusNextRun.current = filteredWorkflows.length;
+                        void loadRuns("more", nextCursor);
+                      }}
+                    >
+                      {loadingMore ? "Loading runs…" : "Load more runs"}
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {selectedWorkflow ? (
@@ -751,14 +881,15 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                   tabs={[{ id: "overview", label: "Run detail", icon: <Activity size={13} /> }]}
                   activeTab="overview"
                   onTabChange={() => undefined}
-                  onClose={() => setSelectedWorkflowName(null)}
+                  onClose={closeRun}
+                  className="wb-run-inspector"
                   width="min(100%, 28rem)"
                 >
                   <RunDetailsPanel
-                    title="Workflow Run"
+                    title={selectedWorkflow.status?.simulated ? "Local preview" : "Workflow run"}
                     workflowName={selectedWorkflow.metadata.name}
                     namespace={selectedWorkflow.metadata.namespace}
-                    status={selectedWorkflow.status?.phase}
+                    status={selectedWorkflow.status?.simulated ? "Preview only" : selectedWorkflow.status?.phase}
                     startedAt={
                       selectedWorkflow.status?.startedAt ||
                       selectedWorkflow.metadata.creationTimestamp
@@ -774,34 +905,35 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         <Button
                           type="button"
                           size="sm"
-                          onClick={() => void handleResubmitWorkflow(selectedWorkflow)}
+                          disabled={!canSubmit || busy}
+                          onClick={() => void performAction(() => handleResubmitWorkflow(selectedWorkflow))}
                         >
                           <Play size={12} fill="currentColor" />
                           Resubmit
                         </Button>
+                        {activeRun ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={!canSubmit || busy}
+                            onClick={() => void performAction(async () => {
+                              const { namespace, name } = selectedWorkflow.metadata;
+                              const changed = suspended
+                                ? await runtime.clients.workflows.resumeWorkflow(namespace, name)
+                                : await runtime.clients.workflows.suspendWorkflow(namespace, name);
+                              if (!changed) throw new Error(`Argo could not ${suspended ? "resume" : "suspend"} ${name}.`);
+                              await loadRuns("refresh");
+                            })}
+                          >
+                            {suspended ? "Resume" : "Suspend"}
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={() =>
-                            void (selectedWorkflow.status?.phase === "Running"
-                              ? argoService.suspendWorkflow(
-                                  selectedWorkflow.metadata.namespace,
-                                  selectedWorkflow.metadata.name,
-                                )
-                              : argoService.resumeWorkflow(
-                                  selectedWorkflow.metadata.namespace,
-                                  selectedWorkflow.metadata.name,
-                                )
-                            ).then(loadRuns)
-                          }
-                        >
-                          {selectedWorkflow.status?.phase === "Running" ? "Suspend" : "Resume"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
+                          disabled={!canSubmit || busy}
                           onClick={() =>
                             openConfirmation({
                               title: "Delete workflow run?",
@@ -809,13 +941,13 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                               confirmLabel: "Delete run",
                               tone: "danger",
                               onConfirm: async () => {
-                                await argoService.deleteWorkflow(
-                                  selectedWorkflow.metadata.namespace,
-                                  selectedWorkflow.metadata.name,
-                                );
-                                setSelectedWorkflowName(null);
-                                setConfirmationDialog(null);
-                                await loadRuns();
+                                const { namespace, name } = selectedWorkflow.metadata;
+                                if (!await runtime.clients.workflows.deleteWorkflow(namespace, name)) {
+                                  throw new Error(`Argo could not delete ${name}.`);
+                                }
+                                inspectorTrigger.current = null;
+                                closeRun();
+                                await loadRuns("refresh");
                               },
                             })
                           }
@@ -844,19 +976,26 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 overflow-hidden">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", editorOpen && "wb-operations-behind-inspector")}>
                 {templatesLoading ? (
                   <div className="flex min-h-0 flex-1 items-center justify-center text-[13px] text-[rgb(var(--wb-color-text-muted))]">
                     Loading templates…
                   </div>
                 ) : templatesError ? (
-                  <div className="p-4 text-[13px] text-[rgb(var(--wb-color-status-error))]">{templatesError}</div>
+                  <div role="alert" className="min-h-0 overflow-auto p-4 text-[13px] text-[rgb(var(--wb-color-status-error))] [overflow-wrap:anywhere]">
+                    <p>{templatesError}</p>
+                    <Button type="button" className="mt-2" variant="outline" size="sm" onClick={() => void loadTemplates()}>
+                      <RefreshCcw size={13} /> Retry
+                    </Button>
+                  </div>
                 ) : workflowTemplates.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+                  <div className="wb-operations-empty">
                     <PlatformEmptyState
                       icon={<FolderCog size={20} />}
                       title="No workflow templates yet"
-                      body="Publish a workflow from Pipelines or create a template from the YAML panel on the right."
+                      body={canManageWorkflowTemplates
+                        ? "Publish a workflow in Pipelines or select New template to enter YAML."
+                        : "This namespace has no published templates."}
                       action={
                         props.onOpenPipelines ? (
                           <Button type="button" size="sm" variant="outline" onClick={props.onOpenPipelines}>
@@ -867,9 +1006,18 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                       }
                     />
                   </div>
+                ) : filteredTemplates.length === 0 ? (
+                  <div className="wb-operations-empty">
+                    <PlatformEmptyState
+                      icon={<FolderCog size={20} />}
+                      title="No templates match your search"
+                      body="Search by template name or entrypoint."
+                      action={<Button type="button" size="sm" variant="outline" onClick={clearSearch}>Clear search</Button>}
+                    />
+                  </div>
                 ) : (
-                  <div className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-[rgb(var(--wb-color-bg-surface))]">
-                    <Table>
+                  <div className="wb-operations-table custom-scrollbar min-h-0 flex-1 overflow-auto">
+                    <Table className="wb-template-table table-fixed">
                       <TableHeader className="sticky top-0 z-10">
                         <TableRow className="h-9 hover:bg-transparent">
                           <TableHead>
@@ -883,30 +1031,35 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {workflowTemplates.map((template) => (
+                        {filteredTemplates.map((template) => (
                           <TableRow
                             key={template.metadata.name}
                             data-state={
                               selectedTemplateName === template.metadata.name ? "selected" : undefined
                             }
                             className="cursor-pointer"
-                            onClick={() => setSelectedTemplateName(template.metadata.name)}
+                            onClick={event => {
+                              if (!busy && template.metadata.name !== selectedTemplateName) {
+                                inspect(event.currentTarget.querySelector("button"));
+                                openTemplate(template);
+                              }
+                            }}
                           >
                             <TableCell className="font-medium">
                               <button
                                 type="button"
                                 aria-label={`Select template ${template.metadata.name}`}
                                 aria-pressed={selectedTemplateName === template.metadata.name}
-                                className="rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setSelectedTemplateName(template.metadata.name);
-                                }}
+                                className="max-w-full whitespace-normal rounded-sm border-b border-[rgb(var(--wb-color-border-hairline))] pb-px text-left font-medium text-[rgb(var(--wb-color-text-primary))] outline-offset-4 transition-colors [overflow-wrap:anywhere] hover:border-[rgb(var(--wb-color-border-strong))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]"
+                                disabled={busy}
                               >
                                 {template.metadata.name}
                               </button>
+                              <span className="wb-operation-summary whitespace-normal font-mono text-[11.5px] font-normal text-[rgb(var(--wb-color-text-muted))] [overflow-wrap:anywhere]">
+                                {template.spec.entrypoint || "main"}
+                              </span>
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                               <span className="inline-flex items-center rounded-[6px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-1.5 py-0.5 font-mono text-[11.5px] text-[rgb(var(--wb-color-text-secondary))]">
                                 {template.spec.entrypoint || "main"}
                               </span>
@@ -916,6 +1069,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                                 type="button"
                                 size="sm"
                                 variant="ghost"
+                                disabled={!canSubmit || busy || (template.metadata.name === selectedTemplateName && unsaved)}
                                 className="h-7 px-2"
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -934,28 +1088,26 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                 )}
               </div>
 
-              {canManageWorkflowTemplates ? (
+              {editorOpen ? (
                 <PlatformInspectorFrame
-                  tabs={[{ id: "edit", label: selectedTemplate ? "Edit template" : "New template", icon: <FolderCog size={13} /> }]}
+                  tabs={[{ id: "edit", label: !canManageWorkflowTemplates ? "View template" : selectedTemplateName ? "Edit template" : "New template", icon: <FolderCog size={13} /> }]}
                   activeTab="edit"
                   onTabChange={() => undefined}
-                  onClose={() => {
-                    setSelectedTemplateName(null);
-                    applyTemplateDraft(createBlankTemplate(props.namespace));
-                  }}
+                  onClose={closeTemplate}
+                  className="wb-template-inspector"
                   width="min(100%, 32rem)"
                 >
                   <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
-                    {templateActionError ? resourcePanelError(templateActionError) : null}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="space-y-1.5">
                         <span className="block text-[12px] font-medium tracking-[-0.01em] text-[rgb(var(--wb-color-text-secondary))]">
                           Name
                         </span>
                         <input
+                          readOnly={!!selectedTemplateName || editingYaml || busy || !canManageWorkflowTemplates}
                           value={templateDraft.metadata.name}
                           onChange={(event) =>
-                            applyTemplateDraft({
+                            setTemplateDraft({
                               ...templateDraft,
                               metadata: { ...templateDraft.metadata, name: event.target.value },
                             })
@@ -968,9 +1120,10 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                           Entrypoint
                         </span>
                         <input
-                          value={templateDraft.spec.entrypoint || "main"}
+                          readOnly={editingYaml || busy || !canManageWorkflowTemplates}
+                          value={templateDraft.spec.entrypoint ?? ""}
                           onChange={(event) =>
-                            applyTemplateDraft({
+                            setTemplateDraft({
                               ...templateDraft,
                               spec: { ...templateDraft.spec, entrypoint: event.target.value },
                             })
@@ -981,6 +1134,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     </div>
                     <div className="min-h-[22rem] flex-1 overflow-hidden rounded-xl border border-[rgb(var(--wb-color-border-subtle))]">
                       <YamlDocumentEditor
+                        expandable
                         title="Template YAML"
                         value={templateYaml}
                         path={yamlModelPaths.workflowTemplate}
@@ -991,29 +1145,36 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                         applySuccessMessage="Template YAML was applied to the form fields."
                         downloadFileName={`${templateDraft.metadata.name || "workflow-template"}.yaml`}
                         onApply={handleTemplateYamlApply}
+                        onEditingChange={setEditingYaml}
+                        readOnly={!canManageWorkflowTemplates || busy}
                         compact
                       />
                     </div>
                     <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
-                      <Button type="button" size="sm" onClick={() => void handleTemplateSave()}>
-                        <Save size={13} />
-                        {selectedTemplate ? "Save" : "Create"}
-                      </Button>
+                      {canManageWorkflowTemplates ? (
+                        <Button type="button" size="sm" onClick={() => void performAction(handleTemplateSave)}
+                          disabled={busy || editingYaml || !templateDraft.metadata.name.trim()}>
+                          <Save size={13} />
+                          {selectedTemplateName ? "Save" : "Create"}
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => void handleTemplateRun(templateDraft.metadata.name)}
-                        disabled={!templateDraft.metadata.name}
+                        onClick={() => selectedTemplateName && void handleTemplateRun(selectedTemplateName)}
+                        disabled={!canSubmit || busy || unsaved}
+                        title={unsaved ? "Save the template before running it." : undefined}
                       >
                         <Play size={12} fill="currentColor" />
                         Run
                       </Button>
-                      {selectedTemplate ? (
+                      {selectedTemplate && canManageWorkflowTemplates ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
+                          disabled={busy}
                           className="text-[rgb(var(--wb-color-status-error))] hover:border-[rgb(var(--wb-color-status-error)/0.45)] hover:bg-[rgb(var(--wb-color-status-error)/0.06)] hover:text-[rgb(var(--wb-color-status-error))]"
                           onClick={() =>
                             openConfirmation({
@@ -1022,13 +1183,10 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                               confirmLabel: "Delete template",
                               tone: "danger",
                               onConfirm: async () => {
-                                await platformResourceService.deleteWorkflowTemplate(
-                                  props.namespace,
-                                  selectedTemplate.metadata.name,
-                                );
-                                setSelectedTemplateName(null);
-                                applyTemplateDraft(createBlankTemplate(props.namespace));
-                                setConfirmationDialog(null);
+                                if (!await platformResourceService.deleteWorkflowTemplate(props.namespace, selectedTemplate.metadata.name)) {
+                                  throw new Error(`Argo could not delete ${selectedTemplate.metadata.name}.`);
+                                }
+                                closeTemplate();
                                 await loadTemplates();
                               },
                             })
@@ -1041,15 +1199,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
                     </div>
                   </div>
                 </PlatformInspectorFrame>
-              ) : (
-                <div className="flex w-[22rem] shrink-0 items-center border-l border-[rgb(var(--wb-color-border-hairline))] p-4">
-                  <PlatformEmptyState
-                    icon={<ShieldAlert size={20} />}
-                    title="Template editing restricted"
-                    body="The platform has disabled template authoring for the current role."
-                  />
-                </div>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -1062,7 +1212,7 @@ export function WorkflowsSection(props: WorkflowsSectionProps) {
         confirmLabel={confirmationDialog?.confirmLabel}
         tone={confirmationDialog?.tone}
         onClose={() => setConfirmationDialog(null)}
-        onConfirm={() => void confirmationDialog?.onConfirm()}
+        onConfirm={() => confirmationDialog && void performAction(confirmationDialog.onConfirm)}
       />
     </>
   );

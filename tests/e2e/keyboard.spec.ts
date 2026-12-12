@@ -135,3 +135,32 @@ test("switching workflow tabs never carries an unapplied YAML draft into the nex
   await expect(page.getByRole("button", { name: "Apply to pipeline", exact: true })).toHaveCount(0);
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
 });
+
+test("switches workspace views and returns focus after renaming a workflow", async ({ page }, testInfo) => {
+  await openEditor(page, testInfo);
+  const views = page.getByRole("tablist", { name: "Workspace views" });
+  const editor = views.getByRole("tab", { name: "Editor" });
+  const rehearsal = views.getByRole("tab", { name: "Rehearse" });
+  await expect(rehearsal).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to workflow canvas" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Workflow canvas" })).toBeFocused();
+  await editor.press("ArrowRight");
+  await expect(rehearsal).toBeFocused();
+  await expect(rehearsal).toHaveAttribute("aria-selected", "true");
+  await rehearsal.press("Home");
+  await expect(editor).toBeFocused();
+  const tab = page.getByRole("tablist", { name: "Open workflows" }).getByRole("tab");
+  await tab.press("F2");
+  const field = page.getByRole("textbox", { name: "Workflow name" });
+  await field.fill("renamed");
+  await field.press("Enter");
+  await expect(tab).toBeFocused();
+  await expect(tab).toHaveText("renamed");
+  await tab.press("F2");
+  await field.fill("discarded");
+  await field.press("Escape");
+  await expect(tab).toBeFocused();
+  await expect(tab).toHaveText("renamed");
+});

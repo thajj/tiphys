@@ -59,7 +59,7 @@ This is a compatibility smoke test. Artifact archiving and a real OIDC provider 
 
 ### Deployment checks
 
-**Execute** submits a workflow to Argo. The editor's **Submitted** state confirms acceptance; use **View runs** or **Workflows** to check the controller's phase and logs. **Dry run** only simulates graph execution. The development gateway also has simulated fallbacks, so verify cluster integration through the production gateway.
+**Run** submits a workflow to Argo. The editor shows **Submitted** when Argo accepts the request. Use **View runs** or **Workflows** to check the controller's phase and logs. **Dry run** simulates the graph locally. The development gateway labels simulated submissions **Preview only**. Verify cluster integration through the production gateway.
 
 Before exposing the deployment, verify an actual OIDC login for both a viewer and editor, forged-header rejection at the proxy, a harmless workflow run through completion, logs, template creation/update/run/deletion, and draft recovery after a pod replacement. Confirm the gateway port cannot be reached from untrusted pods. Record cluster version and these results in the release record.
 

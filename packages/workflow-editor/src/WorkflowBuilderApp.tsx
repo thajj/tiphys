@@ -1,11 +1,12 @@
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import ReactFlow, {
-  Background,
-  Controls,
   MiniMap,
   useNodesState,
   useEdgesState,
   useUpdateNodeInternals,
+  useReactFlow,
+  useStore,
+  type ReactFlowInstance,
   addEdge,
   reconnectEdge,
   Connection,
@@ -13,23 +14,28 @@ import ReactFlow, {
   Node,
   MarkerType,
   Edge,
-  getOutgoers,
+  applyNodeChanges,
+  type NodeChange,
+  type EdgeChange,
   Position,
   ConnectionLineType,
 } from 'reactflow';
 
+import './editor.css';
 import Sidebar from './components/Sidebar';
-import NodeConfigPanel from './components/NodeConfigPanel';
+import { NodeIcon, getNodeIconTone } from './components/CustomNode';
+import { Rehearsal } from './components/rehearsal/Rehearsal';
+import { StarterPreview } from './components/rehearsal/StarterPreview';
 import { nodeTypes, edgeTypes } from './components/nodeTypes';
+import { DryRunPhases } from './components/CustomNode';
+import type { DryRunPhase } from '@tiphys/workflow-domain';
 import { WorkflowEdgeDeleteContext } from './components/WorkflowEdge';
 import AIAssistant from './components/AIAssistant';
 import WorkflowSettings from './components/WorkflowSettings';
-import YamlPreview from './components/YamlPreview';
 import AnalysisModal from './components/AnalysisModal';
 import WorkflowTabs from './components/WorkflowTabs';
 import ImportModal from './components/ImportModal';
 import { WorkflowLogsView } from './components/WorkflowLogsView';
-import { WorkflowsSection } from './components/WorkflowsSection';
 import { ProfileSection } from './components/ProfileSection';
 import { ConfirmationDialog } from './components/ConfirmationDialog';
 
@@ -41,6 +47,7 @@ import type {
 import {
   Button,
   cn,
+  Dialog,
   PlatformEmptyState,
   PlatformInspectorFrame,
   PlatformPreviewFrame,
@@ -54,12 +61,12 @@ import {
   Tooltip,
   usePlatformTheme,
 } from '@tiphys/ui-platform';
-import { AppNode, WorkflowMetadata, WorkflowSpec, WorkflowSession, AppEdge, generateWorkflowObject, generateWorkflowTemplateObject, getLayoutedElements, parseYamlToWorkflow, validateGraphConnectivity, SimulationEngine } from '@tiphys/workflow-domain';
+import { AppNode, WorkflowMetadata, WorkflowSpec, WorkflowSession, AppEdge, generateWorkflowObject, generateWorkflowTemplateObject, getLayoutedElements, parseYamlToWorkflow, nextStepLabel, validateWorkflowGraph, SimulationEngine } from '@tiphys/workflow-domain';
 import { argoService } from './services/argoService';
 import { geminiService } from './services/geminiService';
 import { platformResourceService } from './services/platformResourceService';
-import { getWorkflowRuntime } from './platform/runtime';
-import { draftMirrorStorage } from './platform/storage';
+import { getWorkflowRuntime, type WorkflowDraft } from './platform/runtime';
+import { draftMirrorStorage, hasDraftChanges, resolveDraft } from './platform/storage';
 import {
   readBrowserNotificationPermission,
   readBrowserNotificationPreferences,
@@ -67,7 +74,7 @@ import {
   saveBrowserNotificationPreferences,
   sendBrowserNotification,
 } from './platform/notificationPreferences';
-import { yamlModelPaths } from './yaml/monacoYaml';
+import { canConnect, graphIndex, reachable } from './workflows/editorGraph';
 import { createStarterWorkflow } from './workflows/starterWorkflow';
 import * as jsYaml from 'js-yaml';
 import {
@@ -76,17 +83,22 @@ import {
   ChevronDown,
   ChevronRight,
   Columns,
-  FileUp,
+  Copy,
+  FlaskConical,
   GitBranch,
   GitMerge,
   Layers,
   LayoutGrid,
+  Maximize,
+  Minus,
+  MoreHorizontal,
+  Plus,
   MoonStar,
   Network,
   PanelBottom,
+  PanelLeft,
   PanelRight,
   Play,
-  Plus,
   RefreshCw,
   Settings,
   Sparkles,
@@ -105,6 +117,17 @@ import {
 // React Flow warning #002 during Vite HMR (hot module reload).
 
 // Default Empty Workflow Template
+// The canvas can start without downloading Monaco and the YAML language service.
+const NodeConfigPanel = React.lazy(() => import('./components/NodeConfigPanel'));
+const YamlPreview = React.lazy(() => import('./components/YamlPreview'));
+const WorkflowsSection = React.lazy(async () => ({
+  default: (await import('./components/WorkflowsSection')).WorkflowsSection,
+}));
+
+function LoadingView({ name }: { name: string }) {
+  return <p role="status" className="p-4 text-sm text-[rgb(var(--wb-color-text-secondary))]">Loading {name}...</p>;
+}
+
 const createNewSession = (index: number = 1, namespace: string = 'default'): WorkflowSession => ({
     id: `session-${Date.now()}-${Math.random()}`,
     name: `Workflow ${index}`,
@@ -118,6 +141,7 @@ const createNewSession = (index: number = 1, namespace: string = 'default'): Wor
 const getId = (prefix = 'node') => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
 type BuilderRenderMode = 'embedded' | 'preview';
+type GraphSnapshot = { nodes: AppNode[]; edges: AppEdge[]; direction: 'TB' | 'LR' };
 type WorkspaceView = 'pipeline' | 'logs';
 
 type ExperiencePreferences = {
@@ -190,7 +214,42 @@ const normalizeBasePath = (basePath: string) => {
 const getBrandAssetUrl = (basePath: string, assetName: string) =>
   `${normalizeBasePath(basePath)}brand/${assetName}`;
 
-const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: BuilderRenderMode }) => {
+const fitOptions = { padding: 0.14, maxZoom: 1.15 };
+// Use the measured canvas and steps. Delayed fits can move a handle mid-drag.
+function FitWorkflow({ revision }: { revision: number }) {
+  const { fitView, getNodes } = useReactFlow();
+  const updateNodeInternals = useUpdateNodeInternals();
+  const width = useStore(state => state.width);
+  const height = useStore(state => state.height);
+  const count = useStore(state => state.nodeInternals.size);
+  const measured = useStore(state => {
+    for (const node of state.nodeInternals.values()) {
+      if (!node.hidden && (!node.width || !node.height)) return false;
+    }
+    return true;
+  });
+
+  React.useLayoutEffect(() => {
+    if (!count || !width || !height) return;
+    if (!measured) {
+      // Dagre removes old dimensions even when the same node elements stay mounted.
+      updateNodeInternals(getNodes().filter(n => !n.hidden && (!n.width || !n.height)).map(n => n.id));
+      return;
+    }
+    const frame = requestAnimationFrame(() => fitView(fitOptions));
+    return () => cancelAnimationFrame(frame);
+  }, [fitView, getNodes, updateNodeInternals, width, height, measured, count, revision]);
+  return null;
+}
+
+const initialDirection = () => typeof window !== 'undefined' && window.innerWidth < 1050 && window.innerHeight > 600 ? 'TB' : 'LR';
+
+interface PreviewProps {
+  shell: WorkflowBuilderProps;
+  starterRef?: React.RefCallback<HTMLDivElement>;
+}
+
+const Flow = ({ shell, renderMode, starterRef }: PreviewProps & { renderMode: BuilderRenderMode }) => {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -201,7 +260,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   const canSubmitWorkflow = shell.permissions.canSubmitWorkflow;
   const canManageWorkflowTemplates =
     shell.featureFlags.workflowTemplateManagement !== false &&
-    shell.permissions.canManageWorkflowTemplates !== false;
+    (shell.permissions.canManageWorkflowTemplates ?? shell.permissions.canEditWorkflow);
   const isDarkTheme = theme === 'dark';
   const brandName = shell.branding?.displayName ?? 'Tiphys';
   const customBrandMarkSrc = isDarkTheme
@@ -246,18 +305,20 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   // We mirror the active session state into React Flow hooks for performance
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const [fitRevision, requestFit] = React.useReducer((n: number) => n + 1, 0);
   const [wfMetadata, setWfMetadata] = useState<WorkflowMetadata>({ name: '', namespace: '' });
   const [wfSpec, setWfSpec] = useState<WorkflowSpec>({ entrypoint: 'main', templates: [] });
 
   // --- React Flow Instance ---
-  const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
-  const [selectedNode, setSelectedNode] = useState<AppNode | null>(null);
-  const inspectedNode = nodes.find(node => node.id === selectedNode?.id) || null;
+  const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const inspectedNode = nodes.find(node => node.id === selectedNodeId) || null;
 
-  // --- History Management (Per active session in memory only for simplicity) ---
-  const [history, setHistory] = useState<{nodes: AppNode[], edges: Edge[]}[]>([]);
+  // Keep undo stacks local to each open tab. Replacing a manifest starts a new stack.
+  const tabHistory = useRef(new Map<string, { snapshots: GraphSnapshot[]; index: number }>());
+  const [history, setHistory] = useState<GraphSnapshot[]>([]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const editingField = useRef<Element | null>(null);
 
   // --- UI State ---
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -283,17 +344,52 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   const [workflowStatus, setWorkflowStatus] = useState<string>('Ready');
   const [isRunInProgress, setIsRunInProgress] = useState(false);
   const [logs, setLogs] = useState<string>('');
+  const [dryRunPhases, setDryRunPhases] = useState<ReadonlyMap<string, DryRunPhase> | null>(null);
+  const activeRun = useRef<AbortController | null>(null);
+  useEffect(() => () => activeRun.current?.abort(), []);
+
+  const resetRun = () => {
+    activeRun.current?.abort();
+    activeRun.current = null;
+    setIsRunInProgress(false);
+    setWorkflowStatus('Ready');
+    setDryRunPhases(null);
+    setLogs('');
+  };
+
+  // A simulation describes the graph at the time it started.
+  useEffect(() => {
+    if (dryRunPhases) resetRun();
+  }, [history, historyIndex, wfSpec]);
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastTone, setToastTone] = useState<'error' | 'success'>('error');
   const [rightPanelTab, setRightPanelTab] = useState<'config' | 'yaml' | 'ai' | null>(null);
-  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView | 'rehearse'>(
     experiencePreferences.preferredPipelineView,
   );
+  const isRehearsing = workspaceView === 'rehearse';
+  const editorVisible = workspaceView === 'pipeline';
+  const [starterFailure, setStarterFailure] = useState<string>();
+  const isBlankDraft = nodes.length === 0 && !wfSpec.editorSource;
+  const starter = useMemo(() => isInitialized && isBlankDraft ? createStarterWorkflow(wfMetadata.namespace || shell.namespaceScope) : null,
+    [isInitialized, isBlankDraft, wfMetadata.namespace, shell.namespaceScope]);
+  const openRehearsal = () => {
+    setWorkspaceView('rehearse');
+    dismissStarterHint(false);
+  };
+  const leaveRehearsal = () => {
+    setStarterFailure(undefined);
+    setWorkspaceView('pipeline');
+  };
   const [activePreviewSection, setActivePreviewSection] = useState<PlatformSectionRoute>(
     normalizePlatformSectionRoute(shell.activeSection, experiencePreferences.preferredHomeSection),
   );
+  const activeSection = renderMode === 'preview'
+    ? activePreviewSection
+    : normalizePlatformSectionRoute(shell.activeSection, experiencePreferences.preferredHomeSection);
   const [dagMode, setDagMode] = useState(true);
-  const [layoutDirection, setLayoutDirection] = useState<'TB' | 'LR'>('LR');
+  const [layoutDirection, setLayoutDirection] = useState<'TB' | 'LR'>(initialDirection);
 
   // --- Bottom Panel State ---
   const [bottomPanelTab, setBottomPanelTab] = useState<'logs' | 'validation'>('logs');
@@ -302,21 +398,67 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   const bottomPanelToggleRef = useRef<HTMLButtonElement>(null);
   const dragStartY = useRef<number>(0);
   const dragStartHeight = useRef<number>(220);
-  const isDraggingBottom = useRef<boolean>(false);
 
-  // --- Right Inspector Overlay State ---
-  const [renderedRightTab, setRenderedRightTab] = useState<'config' | 'yaml' | 'ai'>('config');
+
+  const editorRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const libraryToggleRef = useRef<HTMLButtonElement>(null);
   const inspectorToggleRef = useRef<HTMLButtonElement>(null);
-  const closeInspector = () => {
-    setRightPanelTab(null);
-    inspectorToggleRef.current?.focus();
-  };
+  const [renderedRightTab, setRenderedRightTab] = useState<'config' | 'yaml' | 'ai'>('config');
+  const [compactActions, setCompactActions] = useState(false);
+  const [showActions, setShowActions] = useState(false);
+  const useActionMenu = compactActions && workspaceView === 'pipeline';
+  const [panelMode, setPanelMode] = useState<'split' | 'single' | 'full'>('split');
 
+  React.useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const measure = () => {
+      const width = editor.clientWidth;
+      if (!width) return;
+      setPanelMode(width < 640 ? 'full' : width < 880 ? 'single' : 'split');
+      setCompactActions(width < 492);
+      if (width >= 492) setShowActions(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(editor);
+    return () => observer.disconnect();
+  }, [activeSection, workspaceView]);
+
+  // Keep both panels docked while the center can still fit a step and its handles.
   useEffect(() => {
     if (rightPanelTab) {
       setRenderedRightTab(rightPanelTab);
+      if (panelMode !== 'split') setSidebarOpen(false);
     }
-  }, [rightPanelTab]);
+  }, [rightPanelTab, panelMode]);
+
+  const canvasCovered = panelMode === 'full' && (!!rightPanelTab || sidebarOpen);
+  const closeInspector = () => {
+    setRightPanelTab(null);
+    inspectorToggleRef.current?.focus({ preventScroll: true });
+  };
+  const closeLibrary = () => {
+    setSidebarOpen(false);
+    libraryToggleRef.current?.focus({ preventScroll: true });
+  };
+  const openLibrary = () => {
+    if (panelMode !== 'split') setRightPanelTab(null);
+    setSidebarOpen(true);
+  };
+  const showOutput = (tab: 'logs' | 'validation') => {
+    if (panelMode === 'full') {
+      setRightPanelTab(null);
+      setSidebarOpen(false);
+    }
+    setBottomPanelTab(tab);
+    setBottomPanelOpen(true);
+  };
+
+  useEffect(() => {
+    if (canvasCovered && rightPanelTab) inspectorRef.current?.focus({ preventScroll: true });
+  }, [canvasCovered, rightPanelTab]);
 
   const activeInspectorTab = rightPanelTab || renderedRightTab;
   const inspectorWidthStyle =
@@ -341,68 +483,106 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   } | null>(null);
 
   // --- Visibility Computation ---
-  const getVisibleElements = useCallback(() => {
-      const hiddenNodes = new Set<string>();
-
-      // Find all collapsed nodes
-      const collapsedNodes = nodes.filter(n => n.data.collapsed);
-
-      // BFS to find all descendants of collapsed nodes
-      collapsedNodes.forEach(collapsedNode => {
-          const queue = [collapsedNode.id];
-          while (queue.length > 0) {
-              const currentId = queue.shift()!;
-              edges.filter(e => e.source === currentId).forEach(e => {
-                  if (!hiddenNodes.has(e.target)) {
-                      hiddenNodes.add(e.target);
-                      queue.push(e.target);
-                  }
-              });
-          }
-      });
-
+  const { parents, children } = useMemo(() => graphIndex(nodes, edges), [nodes, edges]);
+  const traceId = dagMode ? inspectedNode?.id : undefined;
+  const { visibleNodes, visibleEdges } = useMemo(() => {
+      const hidden = reachable(nodes.filter(node => node.data.collapsed).map(node => node.id), children);
+      const ancestors = reachable(traceId ? [traceId] : [], parents);
+      const descendants = reachable(traceId ? [traceId] : [], children);
       const isHorizontal = layoutDirection === 'LR';
-      const visibleNodes = nodes.map(n => ({
-          ...n,
+      const visibleNodes = nodes.map(node => ({
+          ...node,
           targetPosition: isHorizontal ? Position.Left : Position.Top,
           sourcePosition: isHorizontal ? Position.Right : Position.Bottom,
-          hidden: hiddenNodes.has(n.id)
+          hidden: hidden.has(node.id),
+          style: {
+              ...node.style,
+              opacity: !traceId || node.id === traceId || ancestors.has(node.id) || descendants.has(node.id) ? 1 : 0.35,
+              transition: 'opacity 0.2s ease',
+          },
       }));
-
-      const visibleEdges = edges.map(e => ({
-          ...e,
-          hidden: hiddenNodes.has(e.source) || hiddenNodes.has(e.target)
-      }));
-
+      const visibleEdges = edges.map(edge => {
+          const upstream = ancestors.has(edge.source) && (edge.target === traceId || ancestors.has(edge.target));
+          const downstream = descendants.has(edge.target) && (edge.source === traceId || descendants.has(edge.source));
+          const dim = traceId && !upstream && !downstream;
+          return {
+              ...edge,
+              hidden: hidden.has(edge.source) || hidden.has(edge.target),
+              zIndex: upstream || downstream ? 10 : 0,
+              animated: traceId ? false : edge.animated,
+              style: {
+                  ...edge.style,
+                  stroke: upstream ? 'rgb(var(--wb-color-accent-primary) / 0.72)'
+                      : downstream || edge.type === 'data' ? 'rgb(var(--wb-color-accent-primary))'
+                      : dim ? 'rgb(var(--wb-color-border-subtle))' : 'rgb(var(--wb-color-border-strong))',
+                  strokeWidth: dim ? 1.25 : traceId ? 2 : edge.type === 'data' ? 1.75 : 1.5,
+                  opacity: dim ? 0.35 : 1,
+              },
+          };
+      });
       return { visibleNodes, visibleEdges };
-  }, [nodes, edges, layoutDirection]);
-
-  const { visibleNodes, visibleEdges } = getVisibleElements();
+  }, [nodes, edges, layoutDirection, traceId, parents, children]);
 
   // --- Persistence & Initialization ---
+  const draftVersions = useRef<{
+      saved: WorkflowDraft | null;
+      latest: WorkflowDraft | null;
+      baseSavedAt: number | null;
+  } | null>(null);
+  const [awaitingRecovery, setAwaitingRecovery] = useState(false);
+  useEffect(() => {
+      if (!confirmationDialog) setAwaitingRecovery(false);
+  }, [confirmationDialog]);
+
   useEffect(() => {
       let cancelled = false;
+      setIsInitialized(false);
+      tabHistory.current.clear();
 
       const initialize = async () => {
           try {
-              const savedDraft = await runtime.clients.drafts.loadDraft(shell.workspaceId, shell.projectId);
-              const fallbackDraft = draftMirrorStorage.load();
-              const parsedSessions = savedDraft ? savedDraft.sessions : fallbackDraft.sessions;
-              const savedActiveId = savedDraft ? savedDraft.activeSessionId : fallbackDraft.activeSessionId;
-
+              let server: WorkflowDraft | null = null;
+              try {
+                  server = await runtime.clients.drafts.loadDraft(shell.workspaceId, shell.projectId);
+              } catch { /* A host client may reject before it can provide a backup. */ }
               if (cancelled) return;
-
-              if (parsedSessions.length > 0) {
-                  setSessions(parsedSessions);
-                  const initialId = savedActiveId && parsedSessions.find((s: any) => s.id === savedActiveId) ? savedActiveId : parsedSessions[0].id;
-                  setActiveSessionId(initialId);
-                  loadSessionToState(parsedSessions.find((s: any) => s.id === initialId)!);
+              const local = draftMirrorStorage.load();
+              const { draft, conflict } = resolveDraft(server, local, shell.permissions.canEditWorkflow);
+              // The client can return a browser backup after a failed request.
+              // A matching local timestamp alone cannot acknowledge an unsaved write.
+              draftVersions.current = {
+                  saved: server,
+                  latest: draft === server ? null : draft,
+                  baseSavedAt: !server || server.savedAt === local.savedAt ? local.baseSavedAt : server.savedAt,
+              };
+              if (draft.sessions.length > 0) {
+                  const active = draft.sessions.find(s => s.id === draft.activeSessionId) ?? draft.sessions[0];
+                  setSessions(draft.sessions);
+                  setActiveSessionId(active.id);
+                  loadSessionToState(active);
               } else {
                   initDefault();
+              }
+              if (conflict) {
+                  setAwaitingRecovery(true);
+                  setConfirmationDialog({
+                      title: 'Recover local edits?',
+                      message: 'This browser has unsaved edits and the server draft has changed. Open the local workflows in separate tabs to keep both versions. Cancel keeps only the server draft.',
+                      confirmLabel: 'Open local copies',
+                      onConfirm: () => {
+                          const copies = local.sessions.map(s => ({ ...s, id: getId('recovered'), name: s.name + ' copy' }));
+                          const active = copies[local.sessions.findIndex(s => s.id === local.activeSessionId)] ?? copies[0];
+                          setSessions([...draft.sessions, ...copies]);
+                          setActiveSessionId(active.id);
+                          loadSessionToState(active);
+                          setConfirmationDialog(null);
+                      },
+                  });
               }
           } catch (e) {
               console.error("Failed to load sessions", e);
               if (!cancelled) {
+                  draftVersions.current = { saved: null, latest: null, baseSavedAt: null };
                   initDefault();
               }
           } finally {
@@ -416,6 +596,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
       return () => {
           cancelled = true;
+          draftVersions.current = null;
           if (saveTimerRef.current) {
               window.clearTimeout(saveTimerRef.current);
           }
@@ -434,18 +615,28 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   };
 
   const loadSessionToState = (session: WorkflowSession) => {
+      resetRun();
       setNodes(session.nodes);
+      requestFit();
       setEdges(session.edges);
+      const savedHistory = tabHistory.current.get(session.id);
+      const direction = session.nodes.length
+          ? session.nodes[0].sourcePosition === Position.Bottom ? 'TB' : 'LR'
+          : initialDirection();
+      setLayoutDirection(savedHistory?.snapshots[savedHistory.index]?.direction ?? direction);
       setWfMetadata(session.metadata);
       setWfSpec(session.spec);
-      setHistory([{ nodes: session.nodes, edges: session.edges }]);
-      setHistoryIndex(0);
-      setSelectedNode(null);
+      setStarterFailure(undefined);
+      setHistory(savedHistory?.snapshots ?? [{ nodes: session.nodes, edges: session.edges, direction }]);
+      setHistoryIndex(savedHistory?.index ?? 0);
+      editingField.current = null;
+      setSelectedNodeId(null);
       setShowStarterHint(false);
   };
 
   useEffect(() => {
-      if (!isInitialized || !activeSessionId || !shell.permissions.canEditWorkflow) return;
+      const versions = draftVersions.current;
+      if (!isInitialized || !activeSessionId || !shell.permissions.canEditWorkflow || !versions || awaitingRecovery) return;
 
       const updatedSessions = sessions.map(s => {
           if (s.id === activeSessionId) {
@@ -466,10 +657,17 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       const draft = {
           sessions: updatedSessions,
           activeSessionId,
-          savedAt: Date.now()
+          savedAt: Math.max(Date.now(), (versions.latest?.savedAt ?? versions.saved?.savedAt ?? 0) + 1),
       };
 
-      draftMirrorStorage.save(draft);
+      if (versions.saved && versions.saved.savedAt === versions.baseSavedAt &&
+          (!versions.latest || versions.saved === versions.latest) && !hasDraftChanges(versions.saved, draft)) {
+          if (!versions.latest) draftMirrorStorage.save(versions.saved, versions.saved.savedAt);
+          versions.latest = versions.saved;
+          return;
+      }
+      versions.latest = draft;
+      draftMirrorStorage.save(draft, versions.baseSavedAt);
       shell.onDirtyStateChange?.(true);
       shell.eventBus.emit({
           type: 'workflow.dirty.changed',
@@ -489,6 +687,13 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               if (!current) return;
               try {
                   await runtime.clients.drafts.saveDraft(shell.workspaceId, shell.projectId, draft);
+                  // A slower save can finish after a newer edit. Advance its baseline without
+                  // replacing that edit or acknowledging another tab's mirror.
+                  versions.saved = draft;
+                  versions.baseSavedAt = draft.savedAt;
+                  if (draftVersions.current === versions && versions.latest?.savedAt === draftMirrorStorage.load().savedAt) {
+                      draftMirrorStorage.save(versions.latest, draft.savedAt);
+                  }
                   if (!current) return;
                   shell.onDirtyStateChange?.(false);
                   shell.eventBus.emit({
@@ -517,10 +722,11 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       };
 
-  }, [nodes, edges, wfMetadata, wfSpec, activeSessionId, sessions, isInitialized, runtime.clients.drafts, shell]);
+  }, [nodes, edges, wfMetadata, wfSpec, activeSessionId, sessions, isInitialized, awaitingRecovery, runtime.clients.drafts, shell]);
 
   // Helper to sync current state back to sessions list before switching
   const syncCurrentSession = () => {
+      if (activeSessionId) tabHistory.current.set(activeSessionId, { snapshots: history, index: historyIndex });
       const updatedSessions = sessions.map(s => {
           if (s.id === activeSessionId) {
               return { ...s, nodes, edges, metadata: wfMetadata, spec: wfSpec };
@@ -550,10 +756,11 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
       setConfirmationDialog({
           title: 'Close workflow tab?',
-          message: 'Unsaved work in this tab will be discarded from the current session view.',
+          message: 'Closing this tab removes its draft. Published templates and runs stay in Argo.',
           confirmLabel: 'Close tab',
           tone: 'warning',
           onConfirm: () => {
+              tabHistory.current.delete(id);
               const newSessions = sessions.filter(s => s.id !== id);
               setSessions(newSessions);
 
@@ -580,18 +787,10 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   };
 
   const handleRenameSession = (id: string, newName: string) => {
-      setSessions(prev => prev.map(s => {
-          if (s.id === id) {
-              // Update name and also metadata name to keep them in sync
-              const updatedMetadata = { ...s.metadata, name: newName };
-              // If it's the active session, update local state too
-              if (id === activeSessionId) {
-                  setWfMetadata(updatedMetadata);
-              }
-              return { ...s, name: newName, metadata: updatedMetadata, updatedAt: Date.now() };
-          }
-          return s;
-      }));
+      if (id === activeSessionId) setWfMetadata(current => ({ ...current, name: newName }));
+      setSessions(prev => prev.map(s => s.id === id
+          ? { ...s, name: newName, metadata: { ...s.metadata, name: newName }, updatedAt: Date.now() }
+          : s));
   };
 
   const handleSettingsSave = (newMeta: WorkflowMetadata, newSpec: WorkflowSpec) => {
@@ -627,37 +826,19 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       loadSessionToState(dup);
   };
 
-  const handleDeleteWorkflow = () => {
-      if (sessions.length <= 1) {
-          setConfirmationDialog({
-              title: 'Clear workflow?',
-              message: 'This removes every node and edge from the active workflow and replaces it with a fresh draft.',
-              confirmLabel: 'Clear workflow',
-              tone: 'danger',
-              onConfirm: () => {
-                  const fresh = createNewSession(1, shell.namespaceScope);
-                  setSessions([fresh]);
-                  setActiveSessionId(fresh.id);
-                  loadSessionToState(fresh);
-                  setConfirmationDialog(null);
-              }
-          });
-          return;
-      }
-
-      const id = activeSessionId!;
+  const clearWorkflow = () => {
+      if (!shell.permissions.canEditWorkflow || sessions.length !== 1) return;
       setConfirmationDialog({
-          title: 'Delete workflow?',
-          message: 'This closes the active workflow tab. Unsaved work in this tab will be discarded.',
-          confirmLabel: 'Delete',
+          title: 'Clear workflow?',
+          message: 'This replaces the current draft with a blank workflow.',
+          confirmLabel: 'Clear workflow',
           tone: 'danger',
           onConfirm: () => {
-              const index = sessions.findIndex(s => s.id === id);
-              const newSessions = sessions.filter(s => s.id !== id);
-              const nextSession = sessions[index - 1] || sessions[index + 1];
-              setSessions(newSessions);
-              setActiveSessionId(nextSession.id);
-              loadSessionToState(nextSession);
+              tabHistory.current.clear();
+              const fresh = createNewSession(1, shell.namespaceScope);
+              setSessions([fresh]);
+              setActiveSessionId(fresh.id);
+              loadSessionToState(fresh);
               setConfirmationDialog(null);
           }
       });
@@ -679,28 +860,25 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   // spec (including the import record that preserves unmodeled fields).
   const replaceActiveWorkflow = (imported: { nodes: AppNode[]; edges: AppEdge[]; metadata: WorkflowMetadata; spec: WorkflowSpec }) => {
       const layouted = getLayoutedElements(imported.nodes, imported.edges, layoutDirection);
+      resetRun();
       setNodes(layouted.nodes);
       setEdges(layouted.edges);
+      setSidebarOpen(false);
       setWfMetadata(imported.metadata);
       setWfSpec(imported.spec);
 
-      // Also update the session name
-      setSessions(prev => prev.map(s => {
-          if (s.id === activeSessionId) {
-              return { ...s, name: imported.metadata.name };
-          }
-          return s;
-      }));
+      setSessions(prev => prev.map(s => s.id === activeSessionId
+          ? { ...s, ...layouted, name: imported.metadata.name, metadata: imported.metadata, spec: imported.spec }
+          : s));
 
-      // A new workflow starts a new history: undoing into the previous graph would
-      // pair it with this workflow's import record.
-      setHistory([{ nodes: layouted.nodes, edges: layouted.edges }]);
+      // Never undo into a graph paired with a different import record.
+      if (activeSessionId) tabHistory.current.delete(activeSessionId);
+      editingField.current = null;
+      setSelectedNodeId(null);
+      setHistory([{ nodes: layouted.nodes, edges: layouted.edges, direction: layoutDirection }]);
       setHistoryIndex(0);
 
-      setTimeout(() => {
-          updateNodeInternals(layouted.nodes.map(n => n.id));
-          reactFlowInstance?.fitView({ padding: 0.25, duration: 400 });
-      }, 30);
+      requestFit();
   };
 
   const handleImportReplace = () => {
@@ -725,26 +903,34 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           setSessions([...updatedSessions, newSession]);
           setActiveSessionId(newSession.id);
           loadSessionToState(newSession);
-
-          setTimeout(() => {
-              updateNodeInternals(layouted.nodes.map(n => n.id));
-              reactFlowInstance?.fitView({ padding: 0.25, duration: 400 });
-          }, 30);
       }
       setPendingImport(null);
       setShowImportModal(false);
   };
 
-  // Callback to handle updates from YAML Editor
-  // Applying YAML re-imports the manifest, so it replaces the workflow and its import record.
-  const handleYamlUpdate = (parsed: { nodes: AppNode[], edges: AppEdge[], metadata: WorkflowMetadata, spec: WorkflowSpec }) => {
-     replaceActiveWorkflow(parsed);
-     setSessions(prev => prev.map(s => s.id === activeSessionId ? { ...s, metadata: parsed.metadata, spec: parsed.spec } : s));
+  const readWorkflowFile = (file: File) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+          const content = ev.target?.result as string;
+          if (!content || !content.trim()) {
+              showError(`"${file.name}" is empty.`);
+              return;
+          }
+          processImport(content, file.name);
+      };
+      reader.onerror = () => {
+          showError(`Could not read "${file.name}".`);
+      };
+      reader.readAsText(file);
   };
 
   // --- Global Event Listeners (Drop & Paste) ---
   useEffect(() => {
+      if (activeSection !== 'pipelines' || workspaceView !== 'pipeline' || !shell.permissions.canEditWorkflow) return;
       const handlePaste = (e: ClipboardEvent) => {
+          if (e.defaultPrevented || (e.target instanceof Element && e.target.closest(
+              'input, textarea, [contenteditable]:not([contenteditable="false"]), .monaco-editor, [role="dialog"]',
+          ))) return;
           const text = e.clipboardData?.getData('text');
           if (text && (text.includes('apiVersion: argoproj.io') || text.includes('kind: Workflow'))) {
               e.preventDefault();
@@ -757,17 +943,11 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       };
 
       const handleDrop = (e: DragEvent) => {
-          // Check if file drop
-          if (e.dataTransfer && e.dataTransfer.files.length > 0) {
-              e.preventDefault();
-              const file = e.dataTransfer.files[0];
-              const reader = new FileReader();
-              reader.onload = (ev) => {
-                  const content = ev.target?.result as string;
-                  processImport(content, file.name);
-              };
-              reader.readAsText(file);
-          }
+          const file = e.dataTransfer?.files[0];
+          if (!file) return;
+          e.preventDefault();
+          if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"], .monaco-editor')) return;
+          readWorkflowFile(file);
       };
 
       window.addEventListener('paste', handlePaste);
@@ -779,42 +959,84 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           window.removeEventListener('dragover', handleDragOver);
           window.removeEventListener('drop', handleDrop);
       };
-  }, [sessions, activeSessionId]); // Re-bind if necessary
+  }, [activeSection, workspaceView, shell.permissions.canEditWorkflow]);
 
   // --- History Management ---
-  const pushHistory = useCallback((newNodes: AppNode[], newEdges: Edge[]) => {
-      const current = { nodes: newNodes, edges: newEdges };
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(current);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-  }, [history, historyIndex]);
+  const pushHistory = useCallback((newNodes: AppNode[], newEdges: AppEdge[], direction = layoutDirection, field: Element | null = null) => {
+      // One undo restores the value present when the user started typing in this field.
+      const merge = field !== null && field === editingField.current && historyIndex > 0;
+      editingField.current = field;
+      const snapshots = history.slice(0, historyIndex + (merge ? 0 : 1)).slice(-100);
+      snapshots.push({ nodes: newNodes, edges: newEdges, direction });
+      setHistory(snapshots);
+      setHistoryIndex(snapshots.length - 1);
+  }, [history, historyIndex, layoutDirection]);
 
-  const undo = () => {
-      if (historyIndex > 0) {
-          const prev = history[historyIndex - 1];
-          setNodes(prev.nodes);
-          setEdges(prev.edges);
-          setHistoryIndex(historyIndex - 1);
-      }
+  const restoreHistory = (index: number) => {
+      const snapshot = history[index];
+      if (!snapshot) return;
+      editingField.current = null;
+      setNodes(snapshot.nodes);
+      setEdges(snapshot.edges);
+      if (layoutDirection !== snapshot.direction) requestFit();
+      setLayoutDirection(snapshot.direction);
+      setHistoryIndex(index);
+      setSelectedNodeId(snapshot.nodes.find(node => node.selected)?.id ??
+          (snapshot.nodes.some(node => node.id === selectedNodeId) ? selectedNodeId : null));
   };
+  const undo = () => restoreHistory(historyIndex - 1);
+  const redo = () => restoreHistory(historyIndex + 1);
 
-  const redo = () => {
-      if (historyIndex < history.length - 1) {
-          const next = history[historyIndex + 1];
-          setNodes(next.nodes);
-          setEdges(next.edges);
-          setHistoryIndex(historyIndex + 1);
-      }
-  };
-
-  const deleteEdge = useCallback((id: string) => {
-      if (!shell.permissions.canEditWorkflow) return;
-      const nextEdges = edges.filter(edge => edge.id !== id);
-      if (nextEdges.length === edges.length) return;
+  const deleteElements = useCallback((nodeIds: string[], edgeIds: string[]) => {
+      if (!shell.permissions.canEditWorkflow || !editorVisible) return;
+      const removedNodes = new Set(nodeIds);
+      const removedEdges = new Set(edgeIds);
+      const nextNodes = nodes.filter(node => !removedNodes.has(node.id));
+      const nextEdges = edges.filter(edge =>
+          !removedEdges.has(edge.id) && !removedNodes.has(edge.source) && !removedNodes.has(edge.target));
+      if (nextNodes.length === nodes.length && nextEdges.length === edges.length) return;
+      setNodes(nextNodes);
       setEdges(nextEdges);
-      pushHistory(nodes, nextEdges);
-  }, [shell.permissions.canEditWorkflow, edges, nodes, setEdges, pushHistory]);
+      pushHistory(nextNodes, nextEdges);
+      if (selectedNodeId && removedNodes.has(selectedNodeId)) setSelectedNodeId(null);
+      // Removing the focused node would send the next keyboard shortcut to the page.
+      reactFlowWrapper.current?.focus({ preventScroll: true });
+  }, [shell.permissions.canEditWorkflow, editorVisible, nodes, edges, selectedNodeId, setNodes, setEdges, pushHistory]);
+
+  const deleteEdge = useCallback((id: string) => deleteElements([], [id]), [deleteElements]);
+
+  const handleEdgesChange = useCallback((changes: EdgeChange[]) => {
+      const removed = changes.filter(change => change.type === 'remove');
+      if (!removed.length) return onEdgesChange(changes);
+      // React Flow reports edge removals separately. A node deletion owns its incident edges.
+      if (!nodes.some(node => node.selected && node.deletable !== false)) {
+          deleteElements([], removed.map(change => change.id));
+      }
+  }, [deleteElements, nodes, onEdgesChange]);
+
+  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+      const removed = changes.filter(change => change.type === 'remove');
+      if (removed.length) {
+          const selectedEdges = edges.filter(edge => edge.selected && edge.deletable !== false);
+          deleteElements(removed.map(change => change.id), selectedEdges.map(edge => edge.id));
+          return;
+      }
+      if (changes.some(change => change.type === 'reset')) {
+          // CustomNode toggles collapse through React Flow. Only copy the data change,
+          // since the rendered nodes also contain temporary highlighting and visibility.
+          const data = new Map(changes.filter(c => c.type === 'reset').map(c => [c.item.id, c.item.data]));
+          setNodes(current => current.map(node => data.has(node.id) ? { ...node, data: data.get(node.id) } : node));
+          return;
+      }
+      if (changes.some(change => change.type === 'position' && change.dragging === false)) {
+          const next = applyNodeChanges(changes, nodes);
+          const before = history[historyIndex]?.nodes;
+          if (next.some(({ position }, i) => position.x !== before?.[i]?.position.x || position.y !== before?.[i]?.position.y)) {
+              pushHistory(next, edges);
+          }
+      }
+      onNodesChange(changes);
+  }, [deleteElements, edges, history, historyIndex, nodes, onNodesChange, pushHistory, setNodes]);
 
   const showError = useCallback((msg: string) => {
       setToastTone('error');
@@ -832,124 +1054,33 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
   // --- Graph Logic & Visualization ---
 
-  const resetNodeStyles = () => {
-    setNodes(nds => nds.map(n => ({ ...n, style: { ...n.style, opacity: 1 } })));
-    setEdges(eds => eds.map(e => ({
-        ...e,
-        style: {
-          ...e.style,
-          stroke: e.type === 'data' ? 'rgb(var(--wb-color-accent-primary))' : 'rgb(var(--wb-color-border-strong))',
-          strokeWidth: e.type === 'data' ? 1.75 : 1.5,
-          opacity: 1,
-        },
-        animated: false,
-    })));
-  };
-
-  const highlightDependencies = (nodeId: string) => {
-      if (!dagMode) return;
-      const ancestors = new Set<string>();
-      const descendants = new Set<string>();
-      const findAncestors = (currId: string) => {
-          edges.forEach(e => {
-              if (e.target === currId && !ancestors.has(e.source)) {
-                  ancestors.add(e.source);
-                  findAncestors(e.source);
-              }
-          });
-      };
-      const findDescendants = (currId: string) => {
-          edges.forEach(e => {
-              if (e.source === currId && !descendants.has(e.target)) {
-                  descendants.add(e.target);
-                  findDescendants(e.target);
-              }
-          });
-      };
-      findAncestors(nodeId);
-      findDescendants(nodeId);
-      const relevantNodeIds = new Set([...ancestors, ...descendants, nodeId]);
-      setNodes(nds => nds.map(n => ({
-          ...n,
-          style: {
-              ...n.style,
-              opacity: relevantNodeIds.has(n.id) ? 1 : 0.35,
-              transition: 'opacity 0.2s ease'
-          }
-      })));
-      setEdges(eds => eds.map(e => {
-          const isAncestorEdge = ancestors.has(e.source) && (ancestors.has(e.target) || e.target === nodeId);
-          const isDescendantEdge = (descendants.has(e.source) || e.source === nodeId) && descendants.has(e.target);
-          if (isAncestorEdge) return { ...e, style: { stroke: 'rgb(var(--wb-color-accent-primary) / 0.72)', strokeWidth: 2, opacity: 1 }, animated: false, zIndex: 10 };
-          if (isDescendantEdge) return { ...e, style: { stroke: 'rgb(var(--wb-color-accent-primary))', strokeWidth: 2, opacity: 1 }, animated: false, zIndex: 10 };
-          return { ...e, style: { stroke: 'rgb(var(--wb-color-border-subtle))', strokeWidth: 1.25, opacity: 0.35 }, animated: false, zIndex: 0 };
-      }));
-  };
-
   const onPaneClick = useCallback(() => {
-    setSelectedNode(null);
+    setSelectedNodeId(null);
     setRightPanelTab(prev => prev === 'config' ? null : prev);
-    resetNodeStyles();
   }, []);
 
-  const isValidConnection = useCallback((connection: Connection) => {
-    if (!connection.source || !connection.target || connection.source === connection.target) return false;
-    const isAlreadyConnected = edges.some(
-      (e) => e.source === connection.source && e.target === connection.target
-    );
-    if (isAlreadyConnected) return false;
+  const isValidConnection = useCallback((connection: Connection) =>
+      shell.permissions.canEditWorkflow && canConnect(connection, children),
+      [shell.permissions.canEditWorkflow, children]);
 
-    const sourceNode = nodes.find((n) => n.id === connection.source);
-    const targetNode = nodes.find((n) => n.id === connection.target);
-    if (!sourceNode || !targetNode) return false;
-
-    const hasCycle = (node: Node, visited = new Set<string>()): boolean => {
-      if (visited.has(node.id)) return false;
-      visited.add(node.id);
-      if (node.id === connection.source) return true;
-      const outgoers = getOutgoers(node, nodes, edges);
-      return outgoers.some((outgoer) => hasCycle(outgoer, new Set(visited)));
-    };
-
-    return !hasCycle(targetNode);
-  }, [nodes, edges]);
-
-  const onConnect = useCallback((params: Connection) => {
-      if (params.source === params.target) { showError("Invalid Connection: Cannot connect a node to itself."); return; }
-      const sourceNodeCheck = nodes.find((n) => n.id === params.source);
-      const targetNodeCheck = nodes.find((n) => n.id === params.target);
-      if (sourceNodeCheck && targetNodeCheck) {
-          const hasCycle = (node: Node, visited = new Set<string>()) => {
-             if (visited.has(node.id)) return false;
-             visited.add(node.id);
-             if (node.id === sourceNodeCheck.id) return true;
-             const outgoers = getOutgoers(node, nodes, edges);
-             return outgoers.some((outgoer) => hasCycle(outgoer, new Set(visited)));
-          };
-          if (hasCycle(targetNodeCheck)) { showError("Invalid Connection: This would create a cycle/infinite loop."); return; }
-      }
-      setEdges((eds) => {
-        const next = addEdge({
-          ...params,
+  const onConnect = useCallback((connection: Connection) => {
+      if (!isValidConnection(connection)) return;
+      const next = addEdge({
+          ...connection,
           type: 'smoothstep',
           animated: false,
           markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-        }, eds);
-        pushHistory(nodes, next);
-        return next;
-      });
-  }, [setEdges, nodes, edges, pushHistory, showError]);
+      }, edges);
+      setEdges(next);
+      pushHistory(nodes, next);
+  }, [isValidConnection, edges, nodes, setEdges, pushHistory]);
 
-  const onReconnect = useCallback(
-    (oldEdge: Edge, newConnection: Connection) => {
-      setEdges((els) => {
-        const next = reconnectEdge(oldEdge, newConnection, els);
-        pushHistory(nodes, next);
-        return next;
-      });
-    },
-    [setEdges, pushHistory, nodes]
-  );
+  const onReconnect = useCallback((oldEdge: Edge, connection: Connection) => {
+      if (!isValidConnection(connection)) return;
+      const next = reconnectEdge(oldEdge, connection, edges);
+      setEdges(next);
+      pushHistory(nodes, next);
+  }, [isValidConnection, edges, nodes, setEdges, pushHistory]);
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -1001,7 +1132,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   }
               }));
 
-              if (nodes.length > 0) {
+              if (!isBlankDraft) {
                   // Use Import Modal UX to ask Replace vs New Tab
                   setPendingImport({
                       ...parsed,
@@ -1022,7 +1153,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           showError(`Could not expand template: ${e.message}`);
       }
     },
-    [layoutDirection, nodes.length, replaceActiveWorkflow, showError],
+    [isBlankDraft, layoutDirection, replaceActiveWorkflow, showError],
   );
 
   const insertPattern = useCallback(
@@ -1058,7 +1189,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       }));
 
       // Check if workflow is already populated
-      if (nodes.length > 0) {
+      if (!isBlankDraft) {
           setPendingImport({
               nodes: positionedNodes,
               edges: layouted.edges,
@@ -1071,17 +1202,14 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       }
 
       // Empty canvas, just add
+      setSidebarOpen(false);
       const nextNodes = nodes.concat(positionedNodes);
       const nextEdges = edges.concat(layouted.edges);
       setNodes(nextNodes);
       setEdges(nextEdges);
       pushHistory(nextNodes, nextEdges);
-      setTimeout(() => {
-          updateNodeInternals(positionedNodes.map(n => n.id));
-          reactFlowInstance?.fitView({ padding: 0.25, duration: 400 });
-      }, 30);
     },
-    [edges, layoutDirection, nodes, pushHistory, reactFlowInstance, setEdges, setNodes, shell.namespaceScope, updateNodeInternals, wfMetadata.namespace],
+    [edges, isBlankDraft, layoutDirection, nodes, pushHistory, setEdges, setNodes, shell.namespaceScope, wfMetadata.namespace],
   );
 
   const insertSingleNode = useCallback(
@@ -1090,58 +1218,48 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           id: getId(),
           type,
           position,
-          data: { ...payload, status: 'Pending' },
+          data: { ...payload, label: nextStepLabel(payload.label, nodes), status: 'Pending' },
           targetPosition: layoutDirection === 'LR' ? Position.Left : Position.Top,
           sourcePosition: layoutDirection === 'LR' ? Position.Right : Position.Bottom,
       };
 
-      const nextNodes = nodes.concat(newNode);
+      const nextNodes = nodes.map(node => node.selected ? { ...node, selected: false } : node)
+          .concat({ ...newNode, selected: true });
+      const nextEdges = edges.map(edge => edge.selected ? { ...edge, selected: false } : edge);
       setNodes(nextNodes);
-      pushHistory(nextNodes, edges);
-      setSelectedNode(newNode);
+      setEdges(nextEdges);
+      pushHistory(nextNodes, nextEdges);
+      setSelectedNodeId(newNode.id);
       setRightPanelTab('config');
     },
-    [edges, layoutDirection, nodes, pushHistory, setNodes],
+    [edges, layoutDirection, nodes, pushHistory, setEdges, setNodes],
   );
 
-  const handleLoadStarterPipeline = useCallback(() => {
-      if (!shell.permissions.canEditWorkflow) return;
-      const starter = createStarterWorkflow(wfMetadata.namespace || shell.namespaceScope);
+  const handleLoadStarterPipeline = () => {
+      if (!shell.permissions.canEditWorkflow || !isBlankDraft) return;
       if (!starter) {
           showError('Could not load starter pipeline.');
           return;
       }
+      leaveRehearsal();
       replaceActiveWorkflow(starter);
       setSidebarOpen(false);
       if (!isStarterHintDismissed()) {
           setShowStarterHint(true);
       }
-  }, [isStarterHintDismissed, replaceActiveWorkflow, shell.namespaceScope, shell.permissions.canEditWorkflow, showError, wfMetadata.namespace]);
+  };
 
   const handleYamlFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       event.target.value = '';
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-          const content = ev.target?.result as string;
-          if (!content || !content.trim()) {
-              showError(`"${file.name}" is empty.`);
-              return;
-          }
-          processImport(content, file.name);
-      };
-      reader.onerror = () => {
-          showError(`Could not read "${file.name}".`);
-      };
-      reader.readAsText(file);
+      if (file) readWorkflowFile(file);
   };
 
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault();
       // Only handle sidebar drops here. Global file drops are handled by window listener
-      if (!reactFlowWrapper.current || !reactFlowInstance) return;
+      if (!shell.permissions.canEditWorkflow || !reactFlowWrapper.current) return;
 
       // If we are dragging files, ignore here (handled globally)
       if (event.dataTransfer.files.length > 0) return;
@@ -1151,7 +1269,10 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       if (!type || !payloadStr) return;
 
       const payload = JSON.parse(payloadStr);
-      const position = reactFlowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      // The first drop creates the graph. There is no pan or zoom transform yet.
+      const position = nodes.length && reactFlowInstance
+        ? reactFlowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+        : getInsertPosition();
 
       if (type === 'workflow-template') {
           insertWorkflowTemplate(payload, position);
@@ -1165,38 +1286,32 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
       insertSingleNode(type, payload, position);
     },
-    [insertPattern, insertSingleNode, insertWorkflowTemplate, reactFlowInstance]
+    [getInsertPosition, insertPattern, insertSingleNode, insertWorkflowTemplate, nodes.length, reactFlowInstance, shell.permissions.canEditWorkflow]
   );
 
-  const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
-    setSelectedNode(node as AppNode);
+  const selectNode = (node: AppNode) => {
+    setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id })));
+    setEdges(current => current.map(edge => edge.selected ? { ...edge, selected: false } : edge));
+    setSelectedNodeId(node.id);
     setRightPanelTab('config');
-    if (dagMode) highlightDependencies(node.id);
-  }, [dagMode, edges]);
-
-  const onNodeUpdate = (id: string, newData: any) => {
-    setNodes((nds) => {
-      const updatedNodes = nds.map((node) => {
-        if (node.id === id) {
-          const updated = { ...node, data: newData };
-          if (selectedNode?.id === id) setSelectedNode(updated);
-          return updated;
-        }
-        return node;
-      });
-      return updatedNodes;
-    });
   };
 
-  const onNodeDelete = (id: string) => {
-      setNodes((nds) => {
-          const res = nds.filter((n) => n.id !== id);
-          pushHistory(res, edges);
-          return res;
-      });
-      setSelectedNode(null);
-      resetNodeStyles();
+  const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
+    // React Flow already updates selection here, including modifier key selections.
+    setSelectedNodeId(node.id);
+    setRightPanelTab('config');
+  }, []);
+
+  const onNodeUpdate = (id: string, newData: AppNode['data']) => {
+    if (!shell.permissions.canEditWorkflow || !nodes.some(node => node.id === id)) return;
+    const nextNodes = nodes.map(node => node.id === id ? { ...node, data: newData } : node);
+    const field = document.activeElement;
+    const typing = field?.matches('textarea, input:not([type=checkbox]):not([type=radio]), [contenteditable=true]');
+    setNodes(nextNodes);
+    pushHistory(nextNodes, edges, layoutDirection, typing ? field : null);
   };
+
+  const onNodeDelete = (id: string) => deleteElements([id], []);
 
   // Replaces the old single-node AI generation with full workflow generation
   const handleAiWorkflowGeneration = (yamlContent: string) => {
@@ -1204,91 +1319,78 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       processImport(yamlContent, 'AI Generated Workflow');
   };
 
-  const handleRunWorkflow = async (isDryRun: boolean = false) => {
-      if (isRunInProgress) return;
-      if (!isDryRun && !canSubmitWorkflow) {
-          showError('Workflow submission is disabled by the platform.');
-          return;
+  const handleRunWorkflow = async (isDryRun = false) => {
+    if (activeRun.current) return;
+    if (!isDryRun && !canSubmitWorkflow) {
+      showError('Workflow submission is disabled by the platform.');
+      return;
+    }
+    if (graphValidationErrors.length > 0) {
+      showError(graphValidationErrors[0]);
+      return;
+    }
+
+    const run = new AbortController();
+    activeRun.current = run;
+    setIsRunInProgress(true);
+    dismissStarterHint(true);
+    setWorkflowStatus(isDryRun ? 'Dry Run...' : 'Submitting...');
+    setDryRunPhases(null);
+    setLogs(isDryRun
+      ? 'Local dry run. The timestamps show estimated seconds. No tasks run on Argo.'
+      : 'Submitting workflow to Argo...');
+    showOutput('logs');
+
+    try {
+      if (isDryRun) {
+        const engine = new SimulationEngine(nodes, edges);
+        await engine.play(wfSpec.parallelism, run.signal, (phases, lines) => {
+          setDryRunPhases(phases);
+          setLogs(prev => prev + '\n' + lines.join('\n'));
+        });
+        if (run.signal.aborted) return;
+        setWorkflowStatus('Dry Run Succeeded');
+        setLogs(prev => prev + '\nWorkflow simulation completed successfully.');
+        return;
       }
 
-      // 1. Validation Pre-flight check
-      const graphErrors = validateGraphConnectivity(nodes, edges);
-      if (graphErrors.length > 0) {
-          showError(graphErrors[0]);
-          return;
+      const workflowPayload = generateWorkflowObject(nodes, edges, wfMetadata, wfSpec);
+      const result = await argoService.submitWorkflow(wfMetadata.namespace, workflowPayload);
+      if (result.status?.simulated) {
+        if (!run.signal.aborted) {
+          setWorkflowStatus('Preview only');
+          setLogs(`The development gateway could not reach Argo. It created a local preview of ${result.metadata.name}. No cluster run was confirmed.`);
+        }
+        return;
       }
-
-      setIsRunInProgress(true);
-      dismissStarterHint(true);
-      setWorkflowStatus(isDryRun ? 'Dry Run...' : 'Submitting...');
-      setLogs(isDryRun ? '--- DRY RUN MODE ---\nInitializing simulation engine...' : '--- ARGO SUBMISSION ---\nSubmitting workflow to Argo...');
-      setBottomPanelOpen(true);
-      setBottomPanelTab('logs');
-
-      // Reset all nodes to Pending
-      setNodes(nds => nds.map(n => ({ ...n, data: { ...n.data, status: 'Pending' } })));
-
-      try {
-          if (!isDryRun) {
-              const workflowPayload = generateWorkflowObject(nodes, edges, wfMetadata, wfSpec);
-              const result = await argoService.submitWorkflow(wfMetadata.namespace, workflowPayload);
-              setWorkflowStatus('Submitted');
-              setLogs(prev => prev + `\n[SUBMITTED] ${wfMetadata.namespace}/${result.metadata.name}\nOpen Workflows to follow the actual execution status and logs.`);
-              shell.eventBus.emit({
-                  type: 'workflow.submitted',
-                  workspaceId: shell.workspaceId,
-                  projectId: shell.projectId,
-                  namespace: wfMetadata.namespace,
-                  workflowName: result.metadata.name
-              });
-              shell.telemetry.track('workflow.submitted', {
-                  namespace: wfMetadata.namespace,
-                  workflowName: result.metadata.name
-              });
-              return;
-          }
-
-          const engine = new SimulationEngine(nodes, edges);
-          const plan = engine.getExecutionPlan();
-
-          setLogs(prev => prev + `\n[PLAN] Execution plan generated with ${plan.length} levels.`);
-
-          for (let i = 0; i < plan.length; i++) {
-              const level = plan[i];
-              setLogs(prev => prev + `\n[LEVEL ${i+1}] Starting parallel execution of ${level.length} steps...`);
-
-              // Set level nodes to Running
-              setNodes(nds => nds.map(n =>
-                  level.includes(n.id) ? { ...n, data: { ...n.data, status: 'Running' } } : n
-              ));
-
-              // Simulate nodes in this level in parallel
-              const results = await Promise.all(level.map(nodeId => {
-                  const node = nodes.find(n => n.id === nodeId)!;
-                  return SimulationEngine.simulateNode(node);
-              }));
-
-              // Update logs and set nodes to Succeeded
-              results.forEach((res, idx) => {
-                  setLogs(prev => prev + `\n${res.logs.join('\n')}`);
-              });
-
-              setNodes(nds => nds.map(n =>
-                  level.includes(n.id) ? { ...n, data: { ...n.data, status: 'Succeeded' } } : n
-              ));
-          }
-
-          setWorkflowStatus('Dry Run Succeeded');
-          setLogs(prev => prev + `\n[FINISH] Workflow simulation completed successfully.`);
-
-      } catch (err) {
-          console.error(err);
-          setWorkflowStatus('Failed');
-          const message = err instanceof Error ? err.message : (isDryRun ? 'Simulation failed.' : 'Workflow submission failed.');
-          setLogs(prev => prev + `\n[ERROR] ${message}`);
-      } finally {
-          setIsRunInProgress(false);
+      // Switching drafts clears this view. Argo still received the original submission.
+      if (!run.signal.aborted) {
+        setWorkflowStatus('Submitted');
+        setLogs(prev => prev + `\n[SUBMITTED] ${wfMetadata.namespace}/${result.metadata.name}\nOpen Workflows to follow the actual execution status and logs.`);
       }
+      shell.eventBus.emit({
+        type: 'workflow.submitted',
+        workspaceId: shell.workspaceId,
+        projectId: shell.projectId,
+        namespace: wfMetadata.namespace,
+        workflowName: result.metadata.name,
+      });
+      shell.telemetry.track('workflow.submitted', {
+        namespace: wfMetadata.namespace,
+        workflowName: result.metadata.name,
+      });
+    } catch (err) {
+      if (run.signal.aborted) return;
+      setDryRunPhases(null);
+      setWorkflowStatus('Failed');
+      const message = err instanceof Error ? err.message : (isDryRun ? 'Simulation failed.' : 'Workflow submission failed.');
+      setLogs(prev => prev + `\n[ERROR] ${message}`);
+    } finally {
+      if (activeRun.current === run) {
+        activeRun.current = null;
+        setIsRunInProgress(false);
+      }
+    }
   };
 
   const buildCurrentWorkflowTemplate = () =>
@@ -1300,9 +1402,8 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       return;
     }
 
-    const graphErrors = validateGraphConnectivity(nodes, edges);
-    if (graphErrors.length > 0) {
-      showError(graphErrors[0]);
+    if (graphValidationErrors.length > 0) {
+      showError(graphValidationErrors[0]);
       return;
     }
 
@@ -1321,6 +1422,11 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   const handleUpdateWorkflowTemplate = async () => {
     if (!canManageWorkflowTemplates) {
       showError('Workflow template management is disabled by the platform.');
+      return;
+    }
+
+    if (graphValidationErrors.length > 0) {
+      showError(graphValidationErrors[0]);
       return;
     }
 
@@ -1349,7 +1455,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
   };
 
   const handleSendTestBrowserNotification = () => {
-    const sent = sendBrowserNotification(notificationPreferences, 'workflowSucceeded', {
+    const sent = sendBrowserNotification(notificationPreferences, 'test', {
       title: 'Tiphys Test Notification',
       body: 'Browser notifications are configured for this profile.',
       tag: 'workflow-builder:test-notification',
@@ -1377,23 +1483,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     }
   };
 
-  // Drag-to-resize bottom panel
-  const handleBottomDragStart = (e: React.MouseEvent) => {
-    isDraggingBottom.current = true;
-    dragStartY.current = e.clientY;
-    dragStartHeight.current = bottomPanelHeight;
-    const onMove = (me: MouseEvent) => {
-      const delta = dragStartY.current - me.clientY;
-      setBottomPanelHeight(Math.max(120, Math.min(500, dragStartHeight.current + delta)));
-    };
-    const onUp = () => {
-      isDraggingBottom.current = false;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
+  const resizeOutput = (height: number) => setBottomPanelHeight(Math.min(500, Math.max(120, height)));
 
   useEffect(() => {
     if (workspaceView === 'logs' && !shell.permissions.canViewLogs) {
@@ -1401,18 +1491,20 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     }
   }, [shell.permissions.canViewLogs, workspaceView]);
 
-  const graphValidationErrors = validateGraphConnectivity(nodes, edges);
+  const graphValidationErrors = useMemo(() => validateWorkflowGraph(nodes, edges, wfSpec), [nodes, edges, wfSpec]);
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === activeSessionId) ?? null,
     [activeSessionId, sessions],
   );
-  const workflowTitle = wfMetadata.name || activeSession?.name || 'Untitled Workflow';
+  const workflowTitle = isBlankDraft && activeSession?.name
+    ? activeSession.name
+    : wfMetadata.name || activeSession?.name || 'Untitled workflow';
   const workflowStatusTone =
     workflowStatus === 'Succeeded' || workflowStatus === 'Dry Run Succeeded'
       ? 'success'
       : workflowStatus === 'Failed'
         ? 'danger'
-        : workflowStatus === 'Submitted' || workflowStatus.includes('Dry Run') || workflowStatus.includes('...')
+        : workflowStatus === 'Submitted' || workflowStatus === 'Preview only' || workflowStatus.includes('Dry Run') || workflowStatus.includes('...')
         ? 'info'
           : 'default';
   const handlePlatformNavigation = useCallback(
@@ -1436,29 +1528,6 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     [experiencePreferences.preferredHomeSection, renderMode, shell.eventBus],
   );
 
-  const activeSection =
-    renderMode === 'preview'
-      ? activePreviewSection
-      : normalizePlatformSectionRoute(shell.activeSection, experiencePreferences.preferredHomeSection);
-
-  useEffect(() => {
-    const canvas = reactFlowWrapper.current;
-    if (!canvas || !reactFlowInstance) return;
-
-    let timer: number | undefined;
-    const observer = new ResizeObserver(() => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        // Keep the whole graph visible when an inspector or log panel takes canvas space.
-        void reactFlowInstance.fitView({ padding: 0.3, duration: 200 });
-      }, 100);
-    });
-    observer.observe(canvas);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [reactFlowInstance, activeSection, workspaceView]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -1483,8 +1552,16 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     setWorkspaceView(experiencePreferences.preferredPipelineView);
   }, [experiencePreferences.preferredPipelineView]);
 
+  const arrangeGraph = (direction: 'TB' | 'LR') => {
+    const layout = getLayoutedElements(nodes, edges, direction);
+    setLayoutDirection(direction);
+    setNodes(layout.nodes);
+    pushHistory(layout.nodes, layout.edges, direction);
+    requestFit();
+  };
+
   const canvasToolBtnClass =
-    'flex h-7 w-7 items-center justify-center rounded-[6px] text-[rgb(var(--wb-color-text-secondary))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))] disabled:opacity-40';
+    'flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[rgb(var(--wb-color-text-secondary))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))] disabled:opacity-40';
 
   const profileSectionActions =
     renderMode === 'embedded' ? (
@@ -1498,161 +1575,301 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
       id: 'pipeline',
       label: 'Editor',
       active: workspaceView === 'pipeline',
-      onClick: () => setWorkspaceView('pipeline'),
+      onClick: leaveRehearsal,
+    },
+    {
+      id: 'rehearse',
+      label: 'Rehearse',
+      icon: <FlaskConical size={13} />,
+      active: isRehearsing,
+      disabled: !isInitialized,
+      onClick: openRehearsal,
     },
     {
       id: 'logs',
       label: 'Executions',
       active: workspaceView === 'logs',
       disabled: !shell.permissions.canViewLogs,
-      onClick: () => shell.permissions.canViewLogs && setWorkspaceView('logs'),
+      onClick: () => {
+        if (!shell.permissions.canViewLogs) return;
+        setStarterFailure(undefined);
+        setWorkspaceView('logs');
+      },
     },
   ];
 
+  const canPublish = canManageWorkflowTemplates && nodes.length > 0;
+  const workflowActions = [
+    { label: 'Workflow settings', icon: Settings, onClick: () => setIsSettingsOpen(true), disabled: !shell.permissions.canEditWorkflow },
+    { label: 'Duplicate', icon: Copy, onClick: handleDuplicate, disabled: !shell.permissions.canEditWorkflow },
+    { label: 'Analyze with AI', icon: Sparkles, onClick: handleAnalyze, disabled: !canUseAI },
+    { label: 'Update template', icon: RefreshCw, onClick: handleUpdateWorkflowTemplate, disabled: !canPublish },
+    ...(sessions.length === 1 ? [
+      { label: 'Clear workflow', icon: Trash2, onClick: clearWorkflow, disabled: !shell.permissions.canEditWorkflow || isBlankDraft },
+    ] : []),
+  ];
+
+  const showLauncher = activeSection === 'pipelines' && editorVisible && !!starter && shell.permissions.canEditWorkflow && !canvasCovered;
+  const WorkflowTitle = showLauncher ? 'span' : 'h1';
+  const LaunchFrame = renderMode === 'preview' && showLauncher ? 'main' : 'div';
   const pipelineTopbar = (
     <PlatformTopbar
       breadcrumbs={
-        <div className="flex min-w-0 items-center gap-2 text-[13.5px] tracking-[-0.01em]">
+        <div className="flex min-w-0 max-w-full items-center gap-1 sm:gap-2 text-[13.5px] tracking-[-0.01em]">
+          {workspaceView === 'pipeline' && (
+            <Tooltip label={sidebarOpen ? 'Hide library' : 'Show library'} side="right">
+              <Button ref={libraryToggleRef} size="icon-sm" variant="ghost" className="wb-panel-toggle"
+                aria-label="Library" aria-expanded={sidebarOpen} aria-controls={sidebarOpen ? 'sidebar-panel' : undefined}
+                onClick={sidebarOpen ? closeLibrary : openLibrary}>
+                <PanelLeft size={16} />
+              </Button>
+            </Tooltip>
+          )}
           <div className="flex min-w-0 items-center gap-1">
-            <span className="truncate font-medium text-[rgb(var(--wb-color-text-muted))]">
+            <span className="hidden truncate font-medium text-[rgb(var(--wb-color-text-muted))] min-[1100px]:block">
               {wfMetadata.namespace || shell.namespaceScope}
             </span>
-            <ChevronRight size={13} className="shrink-0 text-[rgb(var(--wb-color-border-strong))]" />
-            <h1 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
+            <ChevronRight size={13} className="hidden shrink-0 text-[rgb(var(--wb-color-border-strong))] min-[1100px]:block" />
+            <WorkflowTitle title={workflowTitle} className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
               {workflowTitle}
-            </h1>
+            </WorkflowTitle>
           </div>
-          <PlatformStatusBadge
-            dot
-            tone={workflowStatusTone as 'default' | 'success' | 'danger' | 'info'}
-            pulse={
-              workflowStatus.includes('...') ||
-              workflowStatus.includes('Simulating') ||
-              workflowStatus.includes('Dry Run')
-            }
-          >
-            {workflowStatus}
-          </PlatformStatusBadge>
+          <div className="hidden sm:flex">
+            <PlatformStatusBadge
+              dot
+              tone={workflowStatusTone as 'default' | 'success' | 'danger' | 'info'}
+              pulse={isRunInProgress}
+            >
+              {workflowStatus}
+            </PlatformStatusBadge>
+          </div>
         </div>
       }
       center={<PlatformSegmentedTabs tabs={editorTabs} />}
-      actions={
-        <div className="flex items-center gap-1">
+      actions={isRehearsing ? (
+        <Button variant="outline" size="sm" onClick={leaveRehearsal}>Back to editor</Button>
+      ) : (
+        <div className="flex items-center gap-0 min-[390px]:gap-1">
           {renderMode === 'embedded' ? <PlatformThemeToggle compact /> : null}
-          <Tooltip label="Undo" side="bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Undo"
-              onClick={undo}
-              disabled={historyIndex === 0}
+          {workspaceView === 'pipeline' && !useActionMenu && (
+            <Tooltip
+              label={canUseAI ? "Analyze with AI" : "AI disabled"}
+              description={
+                canUseAI
+                  ? undefined
+                  : "AI analysis is unavailable in this workspace."
+              }
+              side="bottom"
+              align="end"
+              focusable={!canUseAI}
             >
-              <Undo size={14} />
-            </Button>
-          </Tooltip>
-          <Tooltip label="Redo" side="bottom">
+              <button
+                type="button"
+                className={cn(canvasToolBtnClass, !canUseAI && "cursor-not-allowed")}
+                aria-label="Analyze with AI"
+                disabled={!canUseAI}
+                onClick={handleAnalyze}
+              >
+                <Sparkles size={15} />
+              </button>
+            </Tooltip>
+          )}
+          {!useActionMenu && (
             <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Redo"
-              onClick={redo}
-              disabled={historyIndex === history.length - 1}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Update template"
+              onClick={handleUpdateWorkflowTemplate}
+              disabled={!canPublish}
+              title="Update template"
+              className="h-7 max-[999px]:w-7 max-[999px]:px-0"
             >
-              <Redo size={14} />
+              <RefreshCw size={12} />
+              <span className="hidden min-[1000px]:inline">Update</span>
             </Button>
-          </Tooltip>
-          <Tooltip label="Workflow settings" side="bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Workflow settings"
-              onClick={() => setIsSettingsOpen(true)}
-            >
-              <Settings size={14} />
-            </Button>
-          </Tooltip>
-          <Tooltip label="Delete workflow" side="bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Delete workflow"
-              onClick={handleDeleteWorkflow}
-              className="text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-status-error)/0.1)] hover:text-[rgb(var(--wb-color-status-error))]"
-            >
-              <Trash2 size={14} />
-            </Button>
-          </Tooltip>
-          <div className="mx-1 hidden h-4 w-px bg-[rgb(var(--wb-color-border-hairline))] sm:block" />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label="Update template"
-            onClick={handleUpdateWorkflowTemplate}
-            disabled={!canManageWorkflowTemplates || nodes.length === 0}
-            className="hidden h-7 sm:inline-flex"
-          >
-            <RefreshCw size={12} />
-            Update
-          </Button>
+          )}
           <Button
             type="button"
             size="sm"
             aria-label="Publish template"
+            title="Publish template"
             onClick={handlePublishWorkflowTemplate}
-            disabled={!canManageWorkflowTemplates || nodes.length === 0}
-            className="h-7 gap-1.5"
+            disabled={!canPublish}
+            className="wb-publish h-7 gap-1.5 max-[539px]:px-0"
           >
             <Layers size={12} />
-            Publish
+            <span className="hidden min-[540px]:inline">Publish</span>
           </Button>
+          {workspaceView === 'pipeline' && (
+            <div role="group" aria-label="Workspace panels" className="flex items-center gap-0.5">
+              <div className="wb-divider" />
+              {graphValidationErrors.length > 0 && (
+                <Tooltip label="Show validation issues" side="bottom" align="end">
+                  <Button size="icon-sm" variant="ghost" aria-label="Open validation issues"
+                    className="text-[rgb(var(--wb-color-status-warning))]" onClick={() => showOutput('validation')}>
+                    <TriangleAlert size={15} />
+                  </Button>
+                </Tooltip>
+              )}
+              <Tooltip label={bottomPanelOpen && !canvasCovered ? 'Hide logs and validation' : 'Show logs and validation'} side="bottom" align="end">
+                <Button ref={bottomPanelToggleRef} size="icon-sm" variant="ghost" className="wb-panel-toggle"
+                  aria-label="Toggle bottom panel" aria-expanded={bottomPanelOpen && !canvasCovered} aria-controls="workflow-output"
+                  onClick={() => bottomPanelOpen && !canvasCovered ? setBottomPanelOpen(false) : showOutput(bottomPanelTab)}>
+                  <PanelBottom size={16} />
+                </Button>
+              </Tooltip>
+              <Tooltip label={rightPanelTab ? 'Hide inspector' : 'Show inspector'} side="bottom" align="end">
+                <Button ref={inspectorToggleRef} size="icon-sm" variant="ghost" className="wb-panel-toggle"
+                  aria-label="Toggle inspector" aria-expanded={!!rightPanelTab} aria-controls="workflow-inspector-panel"
+                  onClick={() => setRightPanelTab(current => current ? null : renderedRightTab)}>
+                  <PanelRight size={16} />
+                </Button>
+              </Tooltip>
+            </div>
+          )}
         </div>
-      }
+      )}
     />
   );
 
   const inspectorTabs = [
     { id: 'config', label: 'Settings', icon: <Settings size={13} /> },
     { id: 'yaml', label: 'YAML', icon: <Columns size={13} /> },
-    { id: 'ai', label: 'AI Ask', icon: <Sparkles size={13} />, hidden: !canUseAI },
+    { id: 'ai', label: 'Ask AI', icon: <Sparkles size={13} />, hidden: !canUseAI },
   ];
 
-  const flowControlChromeClass =
-    '!m-3 !rounded-[10px] !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))] !text-[rgb(var(--wb-color-text-secondary))]';
   const miniMapChromeClass =
     '!m-3 !rounded-[10px] !border !border-[rgb(var(--wb-color-border-subtle))] !bg-[rgb(var(--wb-color-bg-surface))]';
 
-  const body = (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-base))] font-sans">
-      {activeSection === 'profile' ? (
-        <PlatformSectionHeader
-          icon={<User size={14} />}
-          title="Profile"
-          meta={
-            <>
-              <PlatformStatusBadge tone="info">Local preferences</PlatformStatusBadge>
-              <span className="truncate font-mono text-[11.5px] text-[rgb(var(--wb-color-text-muted))]">{shell.namespaceScope}</span>
-            </>
-          }
-          actions={profileSectionActions}
-        />
-      ) : (
-        pipelineTopbar
-      )}
+  const handleEditorKeys = (event: React.KeyboardEvent) => {
+    if (activeSection !== 'pipelines' || workspaceView !== 'pipeline' || event.defaultPrevented ||
+        isSettingsOpen || showImportModal || confirmationDialog || showAnalysis || showActions ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable=true], .monaco-editor, [role=dialog]'))) return;
+    if (event.key === 'Escape') {
+      if (sidebarOpen) closeLibrary();
+      else if (rightPanelTab) closeInspector();
+      else if (bottomPanelOpen) {
+        setBottomPanelOpen(false);
+        bottomPanelToggleRef.current?.focus();
+      }
+      return;
+    }
+    if ((!event.metaKey && !event.ctrlKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    if (event.shiftKey || key === 'y') redo();
+    else undo();
+  };
 
-      {activeSection === 'pipelines' ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
-          <WorkflowTabs
-            sessions={sessions}
-            activeSessionId={activeSessionId || ''}
-            onSwitch={handleSwitchTab}
-            onClose={handleCloseTab}
-            onAdd={handleAddTab}
-            onDuplicate={handleDuplicate}
-            onRename={handleRenameSession}
+  const body = (
+    <div onKeyDown={handleEditorKeys} inert={!isInitialized && activeSection === 'pipelines'} aria-busy={!isInitialized} className="flex h-full min-h-0 flex-1 flex-col overflow-clip bg-[rgb(var(--wb-color-bg-base))] font-sans">
+      <div className="nav sticky top-0 z-40 shrink-0 text-[13px]">
+        {activeSection === 'profile' ? (
+          <PlatformSectionHeader
+            icon={<User size={14} />}
+            title="Profile"
+            meta={
+              <>
+                <PlatformStatusBadge tone="info">Local preferences</PlatformStatusBadge>
+                <span className="truncate font-mono text-[11.5px] text-[rgb(var(--wb-color-text-muted))]">{shell.namespaceScope}</span>
+              </>
+            }
+            actions={profileSectionActions}
           />
-        </div>
-      ) : null}
+        ) : (
+          pipelineTopbar
+        )}
+
+        {activeSection === 'pipelines' ? (
+          <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
+            <WorkflowTabs
+              canEdit={shell.permissions.canEditWorkflow}
+              sessions={sessions}
+              activeSessionId={activeSessionId || ''}
+              onSwitch={handleSwitchTab}
+              onClose={handleCloseTab}
+              onAdd={handleAddTab}
+              onDuplicate={useActionMenu ? undefined : handleDuplicate}
+              onRename={handleRenameSession}
+            >
+              {workspaceView === 'pipeline' && (
+                <>
+                  <Tooltip label="Undo" side="bottom">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Undo"
+                      aria-keyshortcuts="Control+Z Meta+Z"
+                      onClick={undo}
+                      disabled={historyIndex === 0}
+                    >
+                      <Undo size={14} />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip label="Redo" side="bottom">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Redo"
+                      aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+                      onClick={redo}
+                      disabled={historyIndex === history.length - 1}
+                    >
+                      <Redo size={14} />
+                    </Button>
+                  </Tooltip>
+                  {useActionMenu ? (
+                    <>
+                      <Button size="icon-sm" variant="ghost" aria-label="More workflow actions" aria-haspopup="dialog" onClick={() => setShowActions(true)}>
+                        <MoreHorizontal size={16} />
+                      </Button>
+                      <Dialog title="Workflow actions" open={showActions} onClose={() => setShowActions(false)} contentClassName="!p-2">
+                        {workflowActions.map(({ label, icon: Icon, onClick, disabled }) => (
+                          <Button key={label} variant="ghost" disabled={disabled} className="!h-11 w-full !justify-start !gap-3"
+                            onClick={() => { setShowActions(false); onClick(); }}>
+                            <Icon size={16} /> {label}
+                          </Button>
+                        ))}
+                      </Dialog>
+                    </>
+                  ) : (
+                    <>
+                      <div className="wb-divider" />
+                      <Tooltip label="Workflow settings" side="bottom">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Workflow settings"
+                          disabled={!shell.permissions.canEditWorkflow}
+                          onClick={() => setIsSettingsOpen(true)}
+                        >
+                          <Settings size={14} />
+                        </Button>
+                      </Tooltip>
+                      {sessions.length === 1 && (
+                        <Tooltip label="Clear workflow" side="bottom" align="end">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Clear workflow"
+                            disabled={!shell.permissions.canEditWorkflow || isBlankDraft}
+                            onClick={clearWorkflow}
+                            className="hover:bg-[rgb(var(--wb-color-status-error)/0.1)] hover:text-[rgb(var(--wb-color-status-error))]"
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </Tooltip>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </WorkflowTabs>
+          </div>
+        ) : null}
+      </div>
 
       {platformNotices.length > 0 && (
         <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4 py-2.5">
@@ -1696,8 +1913,17 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           onRequestNotificationPermission={handleRequestBrowserNotifications}
           onSendTestNotification={handleSendTestBrowserNotification}
         />
-      ) : workspaceView === 'pipeline' ? (
+      ) : (
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Keep unapplied YAML and the canvas position across workspace views. */}
+        <div ref={editorRef}
+          className={cn('wb-editor absolute inset-0 overflow-clip', !editorVisible && 'invisible')}
+          data-mode={panelMode} data-library={sidebarOpen} data-inspector={!!rightPanelTab}
+          style={{
+            '--inspector': rightPanelTab && panelMode !== 'full' ? inspectorWidthStyle : '0px',
+            '--output': bottomPanelOpen ? `min(${bottomPanelHeight}px, 50%)` : '0px',
+          } as React.CSSProperties}
+          aria-hidden={!editorVisible} inert={!editorVisible}>
 
           <input
             ref={yamlFileInputRef}
@@ -1710,169 +1936,107 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
           <Sidebar
             open={sidebarOpen}
-            onOpenChange={setSidebarOpen}
+            onClose={closeLibrary}
             canEdit={shell.permissions.canEditWorkflow}
             onAddNode={(payload) => insertSingleNode('custom', payload, getInsertPosition())}
             onAddPattern={(payload) => insertPattern(payload, getInsertPosition())}
             onAddTemplate={(payload) => insertWorkflowTemplate(payload, getInsertPosition())}
           />
 
-          {/* Canvas (Full-width, full-height, rock solid) */}
+          <div className={cn('wb-stage wb-grid-surface', isBlankDraft && 'rh-empty')} inert={canvasCovered}>
           <div
-            className="wb-grid-surface absolute inset-0 min-h-0 min-w-0"
+            className="wb-viewport"
             ref={reactFlowWrapper}
+            id="workflow-canvas"
+            tabIndex={-1}
+            role="region"
+            aria-label="Workflow canvas"
             onDrop={onDrop}
             onDragOver={onDragOver}
           >
-              <WorkflowEdgeDeleteContext.Provider value={shell.permissions.canEditWorkflow ? deleteEdge : null}>
-              <ReactFlow
-                  nodes={visibleNodes}
-                  edges={visibleEdges}
-                  onNodesChange={onNodesChange}
-                  onEdgesChange={onEdgesChange}
-                  nodesDraggable={shell.permissions.canEditWorkflow}
-                  nodesConnectable={shell.permissions.canEditWorkflow}
-                  deleteKeyCode={shell.permissions.canEditWorkflow ? ['Backspace', 'Delete'] : null}
-                  onConnect={onConnect}
-                  onReconnect={onReconnect}
-                  edgesUpdatable={shell.permissions.canEditWorkflow}
-                  edgesFocusable={true}
-                  isValidConnection={isValidConnection}
-                  connectionLineType={ConnectionLineType.SmoothStep}
-                  connectionLineStyle={{ stroke: 'rgb(var(--wb-color-accent-primary))', strokeWidth: 2 }}
-                  connectionRadius={22}
-                  defaultEdgeOptions={{
-                    type: 'smoothstep',
-                    animated: false,
-                    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-                  }}
-                  onInit={setReactFlowInstance}
-                  onNodeClick={onNodeClick}
-                  onPaneClick={onPaneClick}
-                  nodeTypes={nodeTypes}
-                  edgeTypes={edgeTypes}
-                  proOptions={{ hideAttribution: true }}
-                  fitView
-                  fitViewOptions={{ padding: 0.3 }}
-              >
-                  <Background color={isDarkTheme ? 'rgba(111,121,136,0.28)' : 'rgba(181,189,201,0.52)'} gap={16} size={1} />
-                  <Controls
-                    position="bottom-left"
-                    showInteractive={false}
-                    className={flowControlChromeClass}
-                    style={{
-                      bottom: bottomPanelOpen ? `${bottomPanelHeight + 12}px` : undefined,
-                      transition: 'bottom 250ms ease-in-out',
+              {nodes.length > 0 && (
+                <DryRunPhases.Provider value={dryRunPhases}>
+                <WorkflowEdgeDeleteContext.Provider value={shell.permissions.canEditWorkflow ? deleteEdge : null}>
+                <ReactFlow
+                    nodes={visibleNodes}
+                    edges={visibleEdges}
+                    onNodesChange={handleNodesChange}
+                    onEdgesChange={handleEdgesChange}
+                    nodesDraggable={shell.permissions.canEditWorkflow}
+                    nodesConnectable={shell.permissions.canEditWorkflow}
+                    deleteKeyCode={shell.permissions.canEditWorkflow && editorVisible && !canvasCovered ? ['Backspace', 'Delete'] : null}
+                    onConnect={onConnect}
+                    onReconnect={onReconnect}
+                    edgesUpdatable={shell.permissions.canEditWorkflow}
+                    edgesFocusable={true}
+                    isValidConnection={isValidConnection}
+                    connectionLineType={ConnectionLineType.SmoothStep}
+                    connectionLineStyle={{ stroke: 'rgb(var(--wb-color-accent-primary))', strokeWidth: 2 }}
+                    connectionRadius={22}
+                    defaultEdgeOptions={{
+                      type: 'smoothstep',
+                      animated: false,
+                      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
                     }}
-                  />
-                  {nodes.length > 0 ? (
-                    <MiniMap
-                      position="bottom-right"
-                      className={miniMapChromeClass}
-                      nodeColor="#266df0"
-                    />
-                  ) : null}
-              </ReactFlow>
-              </WorkflowEdgeDeleteContext.Provider>
-
-              {nodes.length === 0 && (
-                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-                  <div
-                    data-testid="empty-canvas-launcher"
-                    className="pointer-events-auto flex w-full max-w-[360px] flex-col rounded-xl border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] p-5 wb-shadow-popover backdrop-blur-[2px]"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[rgb(var(--wb-node-blue-border))] bg-[rgb(var(--wb-node-blue-bg))] text-[rgb(var(--wb-node-blue-fg))]">
-                        <GitBranch size={15} />
-                      </div>
-                      <div className="min-w-0">
-                        <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-[rgb(var(--wb-color-text-primary))]">
-                          {shell.permissions.canEditWorkflow ? 'Start a workflow' : 'No steps in this draft'}
-                        </h2>
-                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
-                          {shell.permissions.canEditWorkflow
-                            ? 'Load a runnable example, bring an Argo manifest, or place your first step.'
-                            : 'This workspace is read-only. Switch to Workflows to inspect runs and templates.'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {shell.permissions.canEditWorkflow ? (
-                      <>
-                        <div className="mt-4 flex flex-col gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={handleLoadStarterPipeline}
-                            className="h-9 w-full justify-between px-3 text-[13px]"
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <Play size={13} fill="currentColor" />
-                              Try starter pipeline
-                            </span>
-                            <span className="font-mono text-[11px] font-normal opacity-80">4 steps</span>
-                          </Button>
-
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setSidebarOpen(true)}
-                              className="h-8 justify-center px-2.5 text-[12.5px]"
-                            >
-                              <Plus size={13} />
-                              Add step
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => yamlFileInputRef.current?.click()}
-                              className="h-8 justify-center px-2.5 text-[12.5px]"
-                            >
-                              <FileUp size={13} />
-                              Import YAML
-                            </Button>
-                          </div>
-                          {canUseAI ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setRightPanelTab('ai')}
-                              className="h-8 w-full justify-center px-2.5 text-[12.5px]"
-                            >
-                              <Sparkles size={13} />
-                              Draft with AI
-                            </Button>
-                          ) : null}
-                        </div>
-
-                        <p className="mt-3.5 border-t border-[rgb(var(--wb-color-border-hairline))] pt-2.5 text-center text-[11.5px] text-[rgb(var(--wb-color-text-muted))]">
-                          Drop a <span className="font-mono text-[11px] text-[rgb(var(--wb-color-text-secondary))]">.yaml</span> file anywhere or paste with <kbd className="wb-kbd mx-0.5">⌘V</kbd>
-                        </p>
-                      </>
-                    ) : (
-                      <div className="mt-4">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handlePlatformNavigation('workflows', 'workspace')}
-                          className="h-8 w-full justify-center text-[12.5px]"
-                        >
-                          <Activity size={13} />
-                          Open Workflows
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                    onInit={setReactFlowInstance}
+                    onNodeClick={onNodeClick}
+                    onPaneClick={onPaneClick}
+                    nodeTypes={nodeTypes}
+                    edgeTypes={edgeTypes}
+                    proOptions={{ hideAttribution: true }}
+                    fitView
+                    minZoom={0.05}
+                    fitViewOptions={fitOptions}
+                >
+                    <FitWorkflow revision={fitRevision} />
+                    {nodes.length > 8 ? (
+                      <MiniMap
+                        position="bottom-right"
+                        className={miniMapChromeClass}
+                        nodeColor="#266df0"
+                      />
+                    ) : null}
+                </ReactFlow>
+                </WorkflowEdgeDeleteContext.Provider>
+                </DryRunPhases.Provider>
               )}
 
-              {showStarterHint && nodes.length > 0 ? (
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
+              {!isInitialized && <div className="absolute inset-0"><LoadingView name="workflow" /></div>}
+              {nodes.length === 0 && isInitialized && (
+                <LaunchFrame className="rh-launch-frame custom-scrollbar">
+                  {starter && shell.permissions.canEditWorkflow ? (
+                    <StarterPreview
+                      frameRef={starterRef}
+                      active={editorVisible && !canvasCovered}
+                      nodes={starter.nodes}
+                      edges={starter.edges}
+                      failedId={starterFailure}
+                      onFail={setStarterFailure}
+                      onLoad={handleLoadStarterPipeline}
+                      onRehearse={openRehearsal}
+                      onAdd={openLibrary}
+                      onImport={() => yamlFileInputRef.current?.click()}
+                      onDraft={canUseAI ? () => setRightPanelTab('ai') : undefined}
+                    />
+                  ) : (
+                    <div className="pointer-events-auto m-auto w-full max-w-sm">
+                      <PlatformEmptyState
+                        title="No local steps"
+                        body={wfSpec.editorSource
+                          ? 'Open YAML to inspect the imported workflow.'
+                          : 'This workspace is read-only. Open Workflows to inspect runs and templates.'}
+                        action={wfSpec.editorSource
+                          ? <Button onClick={() => setRightPanelTab('yaml')}>Inspect YAML</Button>
+                          : <Button onClick={() => handlePlatformNavigation('workflows', 'workspace')}>Open Workflows</Button>}
+                      />
+                    </div>
+                  )}
+                </LaunchFrame>
+              )}
+
+          </div>
+              {showStarterHint && nodes.length > 0 && !sidebarOpen ? (
+                <div className="wb-starter-hint pointer-events-none absolute inset-x-0 z-20 flex justify-center px-2">
                   <div
                     role="region"
                     aria-label="Starter pipeline next steps"
@@ -1893,7 +2057,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                       className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-[rgb(var(--wb-color-accent-primary))] transition-colors hover:bg-[rgb(var(--wb-color-accent-primary)/0.1)]"
                     >
                       <Activity size={12} />
-                      Run dry run
+                      Try a dry run
                     </button>
                     <button
                       type="button"
@@ -1918,16 +2082,55 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                 </div>
               ) : null}
 
-              {/* Floating Execution Dock (Attio elevated control strip) */}
-              <div
-                className="pointer-events-none absolute inset-x-0 z-20 flex justify-center transition-[bottom] duration-250 ease-in-out"
-                style={{
-                  bottom: bottomPanelOpen ? `${bottomPanelHeight + 14}px` : '14px',
-                }}
-              >
+              <div className="wb-canvas-footer">
+                {nodes.length > 0 && (
+                  <div className="wb-canvas-tools" role="group" aria-label="Workflow tools">
+                    <button className={canvasToolBtnClass} type="button" aria-label="zoom out" title="Zoom out" onClick={() => reactFlowInstance?.zoomOut()}>
+                      <Minus size={14} />
+                    </button>
+                    <button className={canvasToolBtnClass} type="button" aria-label="zoom in" title="Zoom in" onClick={() => reactFlowInstance?.zoomIn()}>
+                      <Plus size={14} />
+                    </button>
+                    <button className={canvasToolBtnClass} type="button" aria-label="fit view" title="Fit workflow to canvas" onClick={() => reactFlowInstance?.fitView(fitOptions)}>
+                      <Maximize size={14} />
+                    </button>
+                    <div className="wb-divider" />
+                    <Tooltip label="Auto-arrange layout" side="top">
+                      <button
+                        type="button"
+                        className={canvasToolBtnClass}
+                        aria-label="Auto-arrange layout"
+                        onClick={() => arrangeGraph(layoutDirection)}
+                      >
+                        <LayoutGrid size={15} /><span className="wb-tool-label">Arrange</span>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={`Switch to ${layoutDirection === 'TB' ? 'horizontal' : 'vertical'} layout`} side="top">
+                      <button
+                        type="button"
+                        className={canvasToolBtnClass}
+                        aria-label="Toggle layout direction"
+                        onClick={() => arrangeGraph(layoutDirection === 'TB' ? 'LR' : 'TB')}
+                      >
+                        <Network size={15} className={layoutDirection === 'LR' ? 'rotate-90' : undefined} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="Trace dependencies" side="top">
+                      <button
+                        type="button"
+                        className={canvasToolBtnClass}
+                        aria-label="Trace dependencies"
+                        aria-pressed={dagMode}
+                        onClick={() => setDagMode(mode => !mode)}
+                      >
+                        <GitMerge size={15} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                )}
                 <div
                   className={cn(
-                    "pointer-events-auto flex items-center gap-1 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] p-1 backdrop-blur-sm transition-opacity duration-150",
+                    "wb-run-controls pointer-events-auto flex items-center gap-1 rounded-[9px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface)/0.96)] p-1 backdrop-blur-sm transition-opacity duration-150",
                     nodes.length === 0 ? "wb-shadow-control opacity-85 hover:opacity-100" : "wb-shadow-popover",
                   )}
                 >
@@ -1935,8 +2138,9 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                     type="button"
                     size="sm"
                     aria-label="Dry run"
+                    title="Simulate this workflow locally"
                     variant="ghost"
-                    disabled={isRunInProgress}
+                    disabled={isRunInProgress || nodes.length === 0}
                     onClick={() => handleRunWorkflow(true)}
                     className="h-8 rounded-[7px] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))]"
                   >
@@ -1946,15 +2150,14 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   <Button
                     type="button"
                     size="sm"
-                    variant={nodes.length === 0 ? "outline" : "default"}
+                    variant={nodes.length === 0 ? "ghost" : "default"}
                     aria-label="Run"
-                    disabled={!canSubmitWorkflow || isRunInProgress}
+                    title="Submit this workflow to Argo"
+                    disabled={!canSubmitWorkflow || isRunInProgress || isBlankDraft}
                     onClick={() => handleRunWorkflow(false)}
                     className={cn(
-                      "h-8 gap-1.5 rounded-[7px] px-3.5 text-[12.5px] font-medium shadow-xs",
-                      nodes.length === 0
-                        ? "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface-subtle))] text-[rgb(var(--wb-color-text-primary))] hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))]"
-                        : "border border-[rgb(var(--wb-color-cta-bg))] bg-[rgb(var(--wb-color-cta-bg))] !text-[rgb(var(--wb-color-cta-fg))] hover:bg-[rgb(var(--wb-color-cta-bg-hover))] hover:!text-[rgb(var(--wb-color-cta-fg))]",
+                      "h-8 gap-1.5 rounded-[7px] px-3.5 text-[12.5px] font-medium",
+                      nodes.length > 0 && "shadow-xs border border-[rgb(var(--wb-color-cta-bg))] bg-[rgb(var(--wb-color-cta-bg))] !text-[rgb(var(--wb-color-cta-fg))] hover:bg-[rgb(var(--wb-color-cta-bg-hover))] hover:!text-[rgb(var(--wb-color-cta-fg))]",
                     )}
                   >
                     <Play
@@ -1962,176 +2165,69 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                       fill="currentColor"
                       className={nodes.length === 0 ? "text-[rgb(var(--wb-color-text-secondary))]" : "!text-[rgb(var(--wb-color-cta-fg))]"}
                     />
-                    <span className={nodes.length === 0 ? undefined : "!text-[rgb(var(--wb-color-cta-fg))]"}>Execute</span>
+                    <span className={nodes.length === 0 ? undefined : "!text-[rgb(var(--wb-color-cta-fg))]"}>Run</span>
                   </Button>
-                  {workflowStatus === 'Submitted' ? (
+                  {workflowStatus === 'Submitted' || workflowStatus === 'Preview only' ? (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       aria-label="View runs"
                       onClick={() => handlePlatformNavigation('workflows', 'workspace')}
-                      className="h-8 rounded-[7px] px-3 text-[12.5px]"
+                      className="wb-view-runs h-8 rounded-[7px] px-3 text-[12.5px]"
                     >
                       View runs
                     </Button>
                   ) : null}
                 </div>
               </div>
+
           </div>
 
-          {/* Canvas tools — zoom/fit live in bottom-left Controls */}
           <div
-            className="pointer-events-auto absolute top-3 z-30 flex flex-col gap-0.5 rounded-[10px] border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-1 wb-shadow-control transition-[right] duration-250 ease-in-out"
-            style={{
-              right: rightPanelTab ? `calc(${inspectorWidthStyle} + 12px)` : '12px',
-            }}
-          >
-            {nodes.length > 0 ? (
-              <>
-                <Tooltip label="Auto-arrange layout" side="left">
-                  <button
-                    type="button"
-                    className={canvasToolBtnClass}
-                    aria-label="Auto-arrange layout"
-                    onClick={() => {
-                      const layouted = getLayoutedElements(nodes, edges, layoutDirection);
-                      setNodes([...layouted.nodes]);
-                      setEdges([...layouted.edges]);
-                      pushHistory(layouted.nodes, layouted.edges);
-                      setTimeout(() => {
-                        updateNodeInternals(layouted.nodes.map(n => n.id));
-                        reactFlowInstance?.fitView({ padding: 0.25, duration: 600 });
-                      }, 30);
-                    }}
-                  >
-                    <LayoutGrid size={15} />
-                  </button>
-                </Tooltip>
-                <Tooltip label={`Switch to ${layoutDirection === 'TB' ? 'horizontal' : 'vertical'} layout`} side="left">
-                  <button
-                    type="button"
-                    className={canvasToolBtnClass}
-                    aria-label="Toggle layout direction"
-                    onClick={() => {
-                      const newDir = layoutDirection === 'TB' ? 'LR' : 'TB';
-                      setLayoutDirection(newDir);
-                      const layouted = getLayoutedElements(nodes, edges, newDir);
-                      setNodes([...layouted.nodes]);
-                      setEdges([...layouted.edges]);
-                      pushHistory(layouted.nodes, layouted.edges);
-                      setTimeout(() => {
-                        updateNodeInternals(layouted.nodes.map(n => n.id));
-                        reactFlowInstance?.fitView({ padding: 0.2, duration: 800 });
-                      }, 30);
-                    }}
-                  >
-                    <Network size={15} className={layoutDirection === 'LR' ? 'rotate-90' : undefined} />
-                  </button>
-                </Tooltip>
-                <Tooltip label="Trace dependencies" side="left">
-                  <button
-                    type="button"
-                    className={`${canvasToolBtnClass} ${dagMode ? 'bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]' : ''}`}
-                    aria-label="Trace dependencies"
-                    onClick={() => {
-                      const newMode = !dagMode;
-                      setDagMode(newMode);
-                      if (!newMode) resetNodeStyles();
-                    }}
-                  >
-                    <GitMerge size={15} />
-                  </button>
-                </Tooltip>
-                <div className="mx-1 my-0.5 h-px bg-[rgb(var(--wb-color-border-hairline))]" />
-              </>
-            ) : null}
-            <Tooltip label={rightPanelTab ? "Close inspector" : "Toggle inspector"} side="left">
-              <button
-                type="button"
-                className={`${canvasToolBtnClass} ${rightPanelTab ? 'bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]' : ''}`}
-                aria-label="Toggle inspector"
-                ref={inspectorToggleRef}
-                onClick={() => setRightPanelTab((current) => (current ? null : renderedRightTab))}
-              >
-                <PanelRight size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip label={bottomPanelOpen ? "Close bottom panel" : "Toggle bottom panel"} side="left">
-              <button
-                type="button"
-                className={`${canvasToolBtnClass} ${bottomPanelOpen ? 'bg-[rgb(var(--wb-color-accent-primary)/0.12)] text-[rgb(var(--wb-color-accent-primary))]' : ''}`}
-                aria-label="Toggle bottom panel"
-                ref={bottomPanelToggleRef}
-                onClick={() => setBottomPanelOpen((current) => !current)}
-              >
-                <PanelBottom size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip
-              label={canUseAI ? "Analyze with AI" : "AI disabled"}
-              description={
-                canUseAI
-                  ? undefined
-                  : "AI-assisted generation and analysis are routed through the platform gateway and are currently disabled for this role or environment."
-              }
-              side="left"
-              focusable={!canUseAI}
-            >
-              <button
-                type="button"
-                className={cn(canvasToolBtnClass, !canUseAI && "cursor-not-allowed")}
-                aria-label="Analyze with AI"
-                disabled={!canUseAI}
-                onClick={handleAnalyze}
-              >
-                <Sparkles size={15} />
-              </button>
-            </Tooltip>
-            {graphValidationErrors.length > 0 ? (
-              <Tooltip label={`${graphValidationErrors.length} validation issues`} side="left">
-                <button
-                  type="button"
-                  className={`${canvasToolBtnClass} text-[rgb(var(--wb-color-status-warning))]`}
-                  aria-label="Open validation issues"
-                  onClick={() => {
-                    setBottomPanelOpen(true);
-                    setBottomPanelTab('validation');
-                  }}
-                >
-                  <TriangleAlert size={15} />
-                </button>
-              </Tooltip>
-            ) : null}
-          </div>
-
-          {/* ── Persistent Bottom Panel (Overlay Drawer) ── */}
-          <div
+              id="workflow-output"
               data-testid="workflow-bottom-drawer"
               className={cn(
-                "absolute bottom-0 left-0 z-20 flex flex-col border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[0_-8px_24px_rgba(24,39,75,0.08)] transition-all duration-250 ease-in-out",
-                bottomPanelOpen ? "translate-y-0 pointer-events-auto" : "translate-y-full pointer-events-none"
+                "wb-bottom absolute bottom-0 z-20 flex flex-col border-t border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))]",
+                bottomPanelOpen ? "translate-y-0 pointer-events-auto" : "invisible translate-y-full pointer-events-none"
               )}
-              style={{
-                height: `${bottomPanelHeight}px`,
-                right: rightPanelTab ? inspectorWidthStyle : '0px',
-                transitionProperty: isDraggingBottom.current ? 'none' : 'transform, right, height',
-              }}
-              aria-hidden={!bottomPanelOpen}
-              inert={!bottomPanelOpen}
+              style={{ height: `min(${bottomPanelHeight}px, 50%)` }}
+              aria-hidden={!bottomPanelOpen || canvasCovered}
+              inert={!bottomPanelOpen || canvasCovered}
           >
-              {/* Panel Tab Bar & Drag Handle */}
               <div
-                  className="flex h-9 shrink-0 items-center border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-2 select-none"
-                  onMouseDown={handleBottomDragStart}
-                  style={{ cursor: 'row-resize' }}
-              >
-                  <div className="flex h-full shrink-0 items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()}>
+                role="separator"
+                tabIndex={0}
+                aria-label="Resize output panel"
+                aria-orientation="horizontal"
+                aria-valuemin={120}
+                aria-valuemax={500}
+                aria-valuenow={bottomPanelHeight}
+                className="wb-resize-output"
+                onPointerDown={event => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  dragStartY.current = event.clientY;
+                  dragStartHeight.current = event.currentTarget.parentElement!.clientHeight;
+                }}
+                onPointerMove={event => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    resizeOutput(dragStartHeight.current + dragStartY.current - event.clientY);
+                  }
+                }}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  resizeOutput(bottomPanelHeight + (event.key === 'ArrowUp' ? 20 : -20));
+                }}
+              />
+              <div className="flex h-9 shrink-0 items-center border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-2 select-none">
+                  <div className="flex h-full shrink-0 items-center gap-0.5">
                       {(['logs', 'validation'] as const).map(tab => {
                         const isActive = bottomPanelOpen && bottomPanelTab === tab;
                         return (
                           <button
                               key={tab}
+                              aria-pressed={isActive}
                               onClick={() => { setBottomPanelTab(tab); setBottomPanelOpen(true); }}
                               className={cn(
                                 'relative flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium capitalize tracking-[-0.01em] transition-colors',
@@ -2161,9 +2257,10 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   </div>
 
                   {/* Right side: clear logs + collapse toggle */}
-                  <div className="ml-auto flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
-                      {bottomPanelTab === 'logs' && (
+                  <div className="ml-auto flex items-center gap-1">
+                      {bottomPanelTab === 'logs' && shell.permissions.canViewLogs && (
                           <button
+                              disabled={!logs || isRunInProgress}
                               onClick={() => setLogs('')}
                               className="rounded-[6px] px-2 py-0.5 text-[11.5px] font-medium text-[rgb(var(--wb-color-text-muted))] transition-colors hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]"
                           >
@@ -2188,9 +2285,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               <div className="flex-1 overflow-hidden bg-[rgb(var(--wb-color-bg-console))]">
                   {/* LOGS */}
                   {bottomPanelTab === 'logs' && (
-                      <pre className="custom-scrollbar h-full overflow-y-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-[rgb(var(--wb-color-text-console))]">
-                          {logs || <span className="font-sans text-[12.5px] text-[rgb(var(--wb-color-text-muted))]">No log output yet. Run a workflow to see execution logs here.</span>}
-                      </pre>
+                      <WorkflowLogsView logs={logs} canViewLogs={shell.permissions.canViewLogs} compact />
                   )}
 
                   {/* VALIDATION */}
@@ -2199,7 +2294,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                           {graphValidationErrors.length === 0 ? (
                               <div className="flex items-center gap-2 text-[13px] font-medium text-[rgb(var(--wb-color-status-success))]">
                                   <CheckCircle2 size={15} />
-                                  <span>No validation issues detected. Workflow looks good!</span>
+                                  <span>The workflow graph passed validation.</span>
                               </div>
                           ) : (
                               graphValidationErrors.map((err, i) => (
@@ -2214,15 +2309,20 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
               </div>
           </div>
 
-          {/* RIGHT: Unified Config Panel & AI Chat (Overlay Drawer) */}
+
           <aside
+            ref={inspectorRef}
+            tabIndex={-1}
+            aria-label="Workflow inspector"
+            id="workflow-inspector-panel"
             data-testid="workflow-inspector-drawer"
+            onBlurCapture={() => { editingField.current = null; }}
             className={cn(
-              "absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] shadow-[-8px_0_24px_rgba(24,39,75,0.08)] transition-transform duration-250 ease-in-out",
+              "wb-inspector absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))]",
               rightPanelTab ? "translate-x-0 pointer-events-auto" : "translate-x-full pointer-events-none"
             )}
             style={{
-              width: inspectorWidthStyle,
+              width: panelMode === 'full' ? '100%' : inspectorWidthStyle,
             }}
             aria-hidden={!rightPanelTab}
             inert={!rightPanelTab}
@@ -2236,16 +2336,16 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                   className="h-full border-l-0 shadow-none"
               >
                   <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden wb-tokenized-panel">
+                    <React.Suspense fallback={<LoadingView name="inspector" />}>
                       {activeInspectorTab === 'yaml' ? (
                           <YamlPreview
                               nodes={nodes}
                               edges={edges}
                               metadata={wfMetadata}
                               spec={wfSpec}
-                              onUpdate={handleYamlUpdate}
+                              onUpdate={shell.permissions.canEditWorkflow ? replaceActiveWorkflow : undefined}
                               onUndo={undo}
                               canUndo={historyIndex > 0}
-                              modelPath={yamlModelPaths.pipelineInspector}
                               documentId={activeSessionId || undefined}
                           />
                       ) : activeInspectorTab === 'ai' ? (
@@ -2257,18 +2357,28 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                               onChange={onNodeUpdate}
                               onDelete={onNodeDelete}
                           />
+                      ) : !rightPanelTab ? null : nodes.length > 0 ? (
+                        <div className="custom-scrollbar overflow-y-auto p-3">
+                          <h2 className="mb-2 px-2 py-1 text-sm font-semibold">Select a step</h2>
+                          {visibleNodes.filter(node => !node.hidden).map(node => (
+                            <button type="button" key={node.id} onClick={() => selectNode(node)}
+                              className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left text-[13px] hover:bg-[rgb(var(--wb-color-bg-surface-hover))]">
+                              <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border', getNodeIconTone(node.data.type))}>
+                                <NodeIcon type={node.data.type} />
+                              </span>
+                              <span className="flex-1 truncate">{node.data.label}</span>
+                              <ChevronRight size={14} className="text-[rgb(var(--wb-color-text-muted))]" />
+                            </button>
+                          ))}
+                        </div>
                       ) : (
                           <div className="h-full p-5">
                               <PlatformEmptyState
                                   icon={<Settings size={20} />}
-                                  title={nodes.length === 0 ? "No steps yet" : "Select a step"}
-                                  body={
-                                    nodes.length === 0
-                                      ? "Place a step from Library or load the starter pipeline to configure properties here."
-                                      : "Choose a step on the canvas to edit its image, script, flow logic, and I/O."
-                                  }
+                                  title="No steps yet"
+                                  body={isBlankDraft ? "Add a step in the Library or load the starter pipeline." : "Open YAML to inspect this workflow."}
                                   action={
-                                    nodes.length === 0 && shell.permissions.canEditWorkflow ? (
+                                    isBlankDraft && shell.permissions.canEditWorkflow ? (
                                       <Button
                                         type="button"
                                         size="sm"
@@ -2283,21 +2393,49 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
                               />
                           </div>
                       )}
+                    </React.Suspense>
                   </div>
               </PlatformInspectorFrame>
           </aside>
-
-      </div>
-      ) : (
-        <div className="min-h-0 flex-1 bg-[rgb(var(--wb-color-bg-base))]">
-          <WorkflowLogsView
-            logs={logs}
-            canViewLogs={shell.permissions.canViewLogs}
-            hasSteps={nodes.length > 0}
-            onRunDryRun={nodes.length > 0 ? () => void handleRunWorkflow(true) : undefined}
-            onBackToEditor={() => setWorkspaceView('pipeline')}
-          />
         </div>
+        {isRehearsing && (
+          graphValidationErrors.length > 0 || (!nodes.length && !starter) ? (
+            <div className="m-auto w-full max-w-md">
+              <PlatformEmptyState
+                icon={<TriangleAlert size={18} />}
+                title="Cannot rehearse this workflow"
+                body={graphValidationErrors[0] ?? 'This workflow has no local steps to simulate.'}
+                action={<Button onClick={leaveRehearsal}>Return to editor</Button>}
+              />
+            </div>
+          ) : (
+            <Rehearsal
+              key={activeSessionId}
+              nodes={starter?.nodes ?? nodes}
+              edges={starter?.edges ?? edges}
+              spec={starter?.spec ?? wfSpec}
+              starter={!!starter}
+              initialFailure={starter ? starterFailure : undefined}
+              onOpen={!shell.permissions.canEditWorkflow || activeInspectorTab === 'yaml' ? undefined : starter ? handleLoadStarterPipeline : node => {
+                leaveRehearsal();
+                selectNode(node);
+              }}
+            />
+          )
+        )}
+        {workspaceView === 'logs' && (
+          <div className="min-h-0 flex-1 bg-[rgb(var(--wb-color-bg-base))]">
+            <WorkflowLogsView
+              logs={logs}
+              canViewLogs={shell.permissions.canViewLogs}
+              hasSteps={nodes.length > 0}
+              onRunDryRun={nodes.length > 0 ? () => void handleRunWorkflow(true) : undefined}
+              onBackToEditor={() => setWorkspaceView('pipeline')}
+              onViewRuns={() => handlePlatformNavigation('workflows', 'workspace')}
+            />
+          </div>
+        )}
+      </div>
       )}
 
       {/* YAML lives in the right inspector — bottom panel is logs + validation only */}
@@ -2307,7 +2445,7 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
           <div
             role="status"
             className={cn(
-              'fixed left-1/2 top-14 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-[10px] border px-3.5 py-2 text-[13px] font-medium wb-shadow-popover',
+              'fixed left-1/2 top-14 z-50 flex -translate-x-1/2 items-center gap-2.5 w-max max-w-[92vw] rounded-[10px] border px-3.5 py-2 text-[13px] font-medium wb-shadow-popover',
               toastTone === 'success'
                 ? 'border-[rgb(var(--wb-node-green-border))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))]'
                 : 'border-[rgb(var(--wb-color-status-error)/0.35)] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))]',
@@ -2345,8 +2483,9 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
         onSave={handleSettingsSave}
       />
 
+      {/* A paste can arrive before draft recovery finishes. Only replace a loaded session. */}
       <ImportModal
-         isOpen={showImportModal}
+         isOpen={showImportModal && isInitialized && !awaitingRecovery}
          onClose={() => { setShowImportModal(false); setPendingImport(null); }}
          onReplace={handleImportReplace}
          onNewTab={handleImportNewTab}
@@ -2367,20 +2506,23 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
 
   const sectionBody =
     activeSection === 'workflows' ? (
-      <WorkflowsSection
-        namespace={shell.namespaceScope}
-        notificationPreferences={notificationPreferences}
-        onOpenPipelines={() => handlePlatformNavigation('pipelines', 'workspace')}
-      />
+      <React.Suspense fallback={<LoadingView name="workflows" />}>
+        <WorkflowsSection
+          namespace={shell.namespaceScope}
+          notificationPreferences={notificationPreferences}
+          onOpenPipelines={() => handlePlatformNavigation('pipelines', 'workspace')}
+        />
+      </React.Suspense>
     ) : (
       body
     );
 
   const previewChrome = (
     <PlatformPreviewFrame
+      contentHasMain={showLauncher}
       rail={
         <PlatformRail
-          brand={<img src={brandMarkSrc} alt={brandName} className="h-6 w-6 object-contain" draggable={false} />}
+          brand={<img src={brandMarkSrc} alt={brandName} width={24} height={24} className="h-6 w-6 object-contain" draggable={false} />}
           brandSurface="plain"
           items={[
             { id: 'pipelines', label: 'Pipelines', icon: <GitBranch size={16} />, active: activePreviewSection === 'pipelines', onClick: () => handlePlatformNavigation('pipelines', 'rail') },
@@ -2397,7 +2539,21 @@ const Flow = ({ shell, renderMode }: { shell: WorkflowBuilderProps; renderMode: 
     </PlatformPreviewFrame>
   );
 
-  return renderMode === 'preview' ? previewChrome : sectionBody;
+  return (
+    <>
+      {activeSection === 'pipelines' && isInitialized && editorVisible && !canvasCovered && (
+        <a href="#workflow-canvas"
+          className="wb-skip-canvas"
+          onClick={event => {
+            event.preventDefault();
+            reactFlowWrapper.current?.focus({ preventScroll: true });
+          }}>
+          Skip to workflow canvas
+        </a>
+      )}
+      {renderMode === 'preview' ? previewChrome : sectionBody}
+    </>
+  );
 };
 
 export function WorkflowBuilderApp({ shell }: { shell: WorkflowBuilderProps }) {
@@ -2408,10 +2564,10 @@ export function WorkflowBuilderApp({ shell }: { shell: WorkflowBuilderProps }) {
   );
 }
 
-export function WorkflowBuilderPreviewApp({ shell }: { shell: WorkflowBuilderProps }) {
+export function WorkflowBuilderPreviewApp({ shell, starterRef }: PreviewProps) {
   return (
     <ReactFlowProvider>
-      <Flow shell={shell} renderMode="preview" />
+      <Flow shell={shell} renderMode="preview" starterRef={starterRef} />
     </ReactFlowProvider>
   );
 }

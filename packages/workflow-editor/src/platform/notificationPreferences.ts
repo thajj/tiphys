@@ -88,7 +88,7 @@ const writeDelivered = (value: Record<string, string>) => {
 
 export const sendBrowserNotification = (
   preferences: BrowserNotificationPreferences,
-  category: BrowserNotificationCategory,
+  category: BrowserNotificationCategory | "test",
   input: {
     title: string;
     body: string;
@@ -97,27 +97,32 @@ export const sendBrowserNotification = (
 ) => {
   if (
     preferences.muteAll ||
-    !preferences.categories[category] ||
+    (category !== "test" && !preferences.categories[category]) ||
     typeof Notification === "undefined" ||
     Notification.permission !== "granted"
   ) {
     return false;
   }
 
-  const delivered = readDelivered();
-  if (delivered[input.tag] === input.body) {
+  if (category !== "test" && readDelivered()[input.tag] === input.body) {
     return false;
   }
 
-  const notification = new Notification(input.title, {
-    body: input.body,
-    tag: input.tag,
-  });
-  notification.onshow = () => {
-    writeDelivered({
-      ...delivered,
-      [input.tag]: input.body,
+  try {
+    const notification = new Notification(input.title, {
+      body: input.body,
+      tag: input.tag,
     });
-  };
-  return true;
+    if (category !== "test") {
+      notification.onshow = () => {
+        try {
+          writeDelivered({ ...readDelivered(), [input.tag]: input.body });
+        } catch { /* Browser storage is optional. */ }
+      };
+    }
+    return true;
+  } catch {
+    // Some browsers expose Notification but require a service worker to send it.
+    return false;
+  }
 };
