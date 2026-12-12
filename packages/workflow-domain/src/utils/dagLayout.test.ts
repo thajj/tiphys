@@ -3,6 +3,44 @@ import { getLayoutedElements } from './dagLayout';
 import { Node, Edge } from 'reactflow';
 
 describe('dagLayout', () => {
+  it.each(['LR', 'TB'] as const)('routes a direct edge around an intermediate node in %s', direction => {
+    const width = 160;
+    const height = 70;
+    const nodes: Node[] = ['a', 'b', 'c'].map(id => ({
+      id, width, height, position: { x: 0, y: 0 }, data: {},
+    }));
+    const edges: Edge[] = [
+      { id: 'a-b', source: 'a', target: 'b' },
+      { id: 'b-c', source: 'b', target: 'c' },
+      { id: 'direct', source: 'a', target: 'c' },
+      { id: 'stale', source: 'c', target: 'missing' },
+    ];
+
+    const plain = getLayoutedElements(nodes, edges, direction);
+    const routed = getLayoutedElements(nodes, edges, direction, true);
+    expect(plain).not.toHaveProperty('routes');
+    expect(routed.nodes).toEqual(plain.nodes);
+    expect(routed.edges).toBe(edges);
+    expect([...routed.routes!.keys()]).toEqual(['a-b', 'b-c', 'direct']);
+
+    const [start, middle, end] = routed.nodes.map(node => node.position);
+    const points = routed.routes!.get('direct')!;
+    const bends = points.slice(1, -1);
+    if (direction === 'LR') {
+      expect(points[0].x).toBe(start.x + width);
+      expect(points.at(-1)!.x).toBe(end.x);
+      expect(bends.some(({ x, y }) => x === middle.x + width / 2 && (y < middle.y || y > middle.y + height))).toBe(true);
+    } else {
+      expect(points[0].y).toBe(start.y + height);
+      expect(points.at(-1)!.y).toBe(end.y);
+      expect(bends.some(({ x, y }) => y === middle.y + height / 2 && (x < middle.x || x > middle.x + width))).toBe(true);
+    }
+  });
+
+  it('returns an empty route map for an empty graph when requested', () => {
+    expect(getLayoutedElements([], [], 'LR', true).routes).toEqual(new Map());
+  });
+
   it('layouts 4 linear nodes in LR and TB', () => {
     const nodes: Node[] = [
       { id: '1', position: { x: 0, y: 0 }, data: { label: 'http-req' } },

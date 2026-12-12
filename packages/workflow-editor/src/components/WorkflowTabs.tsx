@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Plus, X, FileCode } from 'lucide-react';
-import { Button, Tooltip, cn } from '@tiphys/ui-platform';
+import { Button, handleTabListKeyDown, Tooltip, cn } from '@tiphys/ui-platform';
 import type { WorkflowSession } from '@tiphys/workflow-domain';
 
 interface WorkflowTabsProps {
   sessions: WorkflowSession[];
+  canEdit?: boolean;
+  children?: React.ReactNode;
   activeSessionId: string;
   onSwitch: (id: string) => void;
   onClose: (id: string, e: React.MouseEvent) => void;
@@ -13,9 +15,14 @@ interface WorkflowTabsProps {
   onRename: (id: string, newName: string) => void;
 }
 
-const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, onSwitch, onClose, onAdd, onDuplicate, onRename }) => {
+const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ children, sessions, canEdit = true, activeSessionId, onSwitch, onClose, onAdd, onDuplicate, onRename }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  const activeTabRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeSessionId]);
+
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -26,6 +33,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
   }, [editingId]);
 
   const startEditing = (event: React.MouseEvent, session: WorkflowSession) => {
+    if (!canEdit) return;
     event.stopPropagation();
     setEditingId(session.id);
     setEditName(session.name);
@@ -39,13 +47,17 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
   };
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.stopPropagation();
+    event.preventDefault();
     if (event.key === 'Enter') saveEdit();
-    if (event.key === 'Escape') setEditingId(null);
+    else setEditingId(null);
+    requestAnimationFrame(() => activeTabRef.current?.focus());
   };
 
   return (
-    <div className="flex h-9 items-center gap-2 bg-[rgb(var(--wb-color-bg-sidebar))] px-3">
-      <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
+    <div className="wb-file-bar flex h-10 min-w-0 items-center gap-1 bg-[rgb(var(--wb-color-bg-sidebar))] px-2">
+      <div role="tablist" aria-label="Open workflows" onKeyDown={handleTabListKeyDown} className="flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
         {sessions.map((session) => {
           const isActive = session.id === activeSessionId;
           const isEditing = editingId === session.id;
@@ -54,12 +66,19 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
             <div
               key={session.id}
               role="tab"
-              tabIndex={0}
+              ref={isActive ? activeTabRef : undefined}
+              tabIndex={isActive ? 0 : -1}
               aria-selected={isActive}
+              title={session.name}
               onClick={() => onSwitch(session.id)}
               onDoubleClick={(event) => startEditing(event, session)}
               onKeyDown={(event) => {
                 if (isEditing) return;
+                if (event.key === 'F2' && canEdit) {
+                  event.preventDefault();
+                  setEditingId(session.id);
+                  setEditName(session.name);
+                }
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
                   onSwitch(session.id);
@@ -89,7 +108,8 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
                   onBlur={saveEdit}
                   onKeyDown={handleKeyDown}
                   onClick={(event) => event.stopPropagation()}
-                  className="h-5 min-w-[110px] rounded-[5px] border border-[rgb(var(--wb-color-accent-primary))] bg-[rgb(var(--wb-color-bg-surface))] px-1.5 text-[12px] text-[rgb(var(--wb-color-text-primary))] focus:outline-none"
+                  aria-label="Workflow name"
+                  className="h-5 w-32 min-w-0 rounded-[5px] border border-[rgb(var(--wb-color-accent-primary))] bg-[rgb(var(--wb-color-bg-surface))] px-1.5 text-[12px] text-[rgb(var(--wb-color-text-primary))] focus:outline-none"
                 />
               ) : (
                 <span className="truncate">{session.name || 'Untitled'}</span>
@@ -99,7 +119,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
         })}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
+      {canEdit && <div className="flex shrink-0 items-center">
         {sessions.length > 1 && (
           <Tooltip label="Close current workflow" side="bottom">
             <Button
@@ -113,7 +133,20 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
             </Button>
           </Tooltip>
         )}
-        {onDuplicate ? (
+        <Tooltip label="New workflow" side="bottom">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="New workflow"
+            title="New Workflow"
+            onClick={onAdd}
+          >
+            <Plus size={14} />
+          </Button>
+        </Tooltip>
+      </div>}
+      <div role="group" aria-label="Workflow actions" className="ml-auto flex shrink-0 items-center gap-0.5">
+        {canEdit && onDuplicate ? (
           <Tooltip label="Duplicate" side="bottom">
             <Button
               variant="ghost"
@@ -126,17 +159,7 @@ const WorkflowTabs: React.FC<WorkflowTabsProps> = ({ sessions, activeSessionId, 
             </Button>
           </Tooltip>
         ) : null}
-        <Tooltip label="New Workflow" side="bottom">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="New workflow"
-            title="New Workflow"
-            onClick={onAdd}
-          >
-            <Plus size={14} />
-          </Button>
-        </Tooltip>
+        {children}
       </div>
     </div>
   );

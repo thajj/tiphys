@@ -1,102 +1,77 @@
-import { AppNode, AppEdge } from '../types';
+import type { AppNode, AppEdge } from '../types';
+import { buildDependencyGraph } from './dependencyGraph';
+import { buildRehearsal } from './rehearsal';
 
-/**
- * A simple simulation engine that traverses the DAG and provides execution steps
- */
+export type DryRunPhase = 'Running' | 'Succeeded';
+const MAX_PLAYBACK_MS = 8000;
+
 export class SimulationEngine {
-  private nodes: AppNode[];
-  private edges: AppEdge[];
-  private visited: Set<string> = new Set();
-  private inDegree: Map<string, number> = new Map();
-  private adjacencyList: Map<string, string[]> = new Map();
+  constructor(private readonly nodes: AppNode[], private readonly edges: AppEdge[]) {}
 
-  constructor(nodes: AppNode[], edges: AppEdge[]) {
-    this.nodes = nodes;
-    this.edges = edges;
-    this.initGraph();
-  }
-
-  private initGraph() {
-    this.nodes.forEach(node => {
-      this.inDegree.set(node.id, 0);
-      this.adjacencyList.set(node.id, []);
-    });
-
-    this.edges.forEach(edge => {
-      const source = edge.source;
-      const target = edge.target;
-
-      if (this.adjacencyList.has(source) && this.adjacencyList.has(target)) {
-        this.adjacencyList.get(source)!.push(target);
-        this.inDegree.set(target, (this.inDegree.get(target) || 0) + 1);
-      }
-    });
-  }
-
-  /**
-   * Returns nodes in topological order (grouped by parallel execution levels)
-   */
   public getExecutionPlan(): string[][] {
-    const plan: string[][] = [];
-    const currentInDegree = new Map(this.inDegree);
-    const queue: string[] = [];
+    return buildDependencyGraph(this.nodes, this.edges).levels;
+  }
 
-    // Initial nodes (in-degree 0)
-    this.nodes.forEach(node => {
-      if (currentInDegree.get(node.id) === 0) {
-        queue.push(node.id);
+  /** Play the baseline rehearsal schedule. Only playback time is compressed. */
+  public async play(
+    parallelism: number | undefined,
+    signal: AbortSignal,
+    onProgress: (phases: ReadonlyMap<string, DryRunPhase>, lines: string[]) => void,
+  ) {
+    const plan = buildRehearsal(this.nodes, this.edges, { parallelism });
+    const nodes = new Map(this.nodes.map(node => [node.id, node]));
+    const phases = new Map<string, DryRunPhase>();
+    const events = plan.steps.flatMap(step => [
+      { time: step.start, step, start: true },
+      { time: step.end, step, start: false },
+    ]).sort((a, b) => a.time - b.time || Number(a.start) - Number(b.start));
+
+    const active = new Map<string, ReturnType<typeof SimulationEngine.simulateNode>>();
+    const scale = Math.min(1000, MAX_PLAYBACK_MS / plan.duration);
+    const startedAt = performance.now();
+    let cursor = 0;
+    while (cursor < events.length && !signal.aborted) {
+      const time = events[cursor].time;
+      const lines: string[] = [];
+      // Finish all steps at this instant before starting their dependents.
+      while (cursor < events.length && events[cursor].time === time) {
+        const { start, step } = events[cursor++];
+        const node = nodes.get(step.id)!;
+        if (start) {
+          const delay = Math.max(0, startedAt + step.end * scale - performance.now());
+          active.set(step.id, SimulationEngine.simulateNode(node, delay, signal));
+          phases.set(step.id, 'Running');
+          lines.push(`[${time}s] Simulating ${node.data.label} for ${step.duration}s.`);
+        } else {
+          const result = await active.get(step.id)!;
+          if (signal.aborted) return;
+          active.delete(step.id);
+          phases.set(step.id, 'Succeeded');
+          lines.push(...result.logs.map(line => `[${time}s] ${line}`));
+        }
       }
-    });
+      onProgress(new Map(phases), lines);
+    }
+  }
 
-    while (queue.length > 0) {
-      const level: string[] = [...queue];
-      plan.push(level);
-      queue.length = 0;
-
-      level.forEach(nodeId => {
-        const neighbors = this.adjacencyList.get(nodeId) || [];
-        neighbors.forEach(neighbor => {
-          const degree = (currentInDegree.get(neighbor) || 0) - 1;
-          currentInDegree.set(neighbor, degree);
-          if (degree === 0) {
-            queue.push(neighbor);
-          }
-        });
+  public static async simulateNode(
+    node: AppNode,
+    playbackMs = buildRehearsal([node], []).duration * 1000,
+    signal?: AbortSignal,
+  ): Promise<{ logs: string[]; duration: number }> {
+    const duration = Math.min(MAX_PLAYBACK_MS, playbackMs);
+    if (duration > 0 && !signal?.aborted) {
+      await new Promise<void>(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, duration);
+        signal?.addEventListener('abort', finish, { once: true });
       });
     }
-
-    return plan;
-  }
-
-  /**
-   * Simulates a single node execution
-   */
-  public static async simulateNode(node: AppNode): Promise<{ logs: string[]; duration: number }> {
-    const d = node.data;
-    const duration = d.type === 'suspend' ? (parseInt(d.suspend?.duration || '2') * 1000) : 1000 + Math.random() * 1500;
-
-    const logs: string[] = [
-      `[INFO] Starting step: ${d.label}`,
-      `[INFO] Type: ${d.type}`,
-    ];
-
-    if (d.type === 'container' && d.container) {
-      logs.push(`[INFO] Pulling image: ${d.container.image}`);
-      logs.push(`[INFO] Executing command: ${d.container.command || 'default'}`);
-    } else if (d.type === 'script' && d.script) {
-      logs.push(`[INFO] Initializing ${d.script.image} environment`);
-      logs.push(`[INFO] Running source code...`);
-    } else if (d.type === 'http' && d.http) {
-      logs.push(`[INFO] Sending ${d.http.method} request to ${d.http.url}`);
-    } else if (d.type === 'suspend') {
-      logs.push(`[INFO] Suspending for ${d.suspend?.duration || '2s'}...`);
-    }
-
-    return new Promise(resolve => {
-      setTimeout(() => {
-        logs.push(`[SUCCESS] Step ${d.label} completed.`);
-        resolve({ logs, duration });
-      }, duration);
-    });
+    if (signal?.aborted) return { logs: [], duration: 0 };
+    return { logs: [`Simulation of ${node.data.label} completed.`], duration };
   }
 }

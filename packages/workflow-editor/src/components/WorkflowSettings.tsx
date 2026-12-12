@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Save, Settings as SettingsIcon, Shield, Trash2 } from 'lucide-react';
-import { Button, Dialog, cn } from '@tiphys/ui-platform';
+import { Button, handleTabListKeyDown, Dialog, cn } from '@tiphys/ui-platform';
 import type { WorkflowMetadata, WorkflowSpec } from '@tiphys/workflow-domain';
 import { SelectField, TextField } from './formFields';
 
@@ -82,6 +82,8 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
     >
       <div
         role="tablist"
+        aria-label="Workflow settings"
+        onKeyDown={handleTabListKeyDown}
         className="flex gap-1 overflow-x-auto border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-4"
       >
         {tabs.map((tab) => {
@@ -92,6 +94,7 @@ const WorkflowSettings: React.FC<WorkflowSettingsProps> = ({ isOpen, onClose, me
               type="button"
               role="tab"
               aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
               onClick={() => setActiveTab(tab.value)}
               className={cn(
                 'relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-[13px] font-medium tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.35)]',

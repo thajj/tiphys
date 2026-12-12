@@ -1,5 +1,5 @@
-import type { PropsWithChildren, ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useRef, type KeyboardEvent, type PropsWithChildren, type ReactNode } from "react";
+import { Menu, X } from "lucide-react";
 import { cn } from "./lib/cn";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
@@ -30,15 +30,17 @@ export type PlatformInspectorTab = {
 
 export function PlatformPreviewFrame({
   rail,
+  contentHasMain,
   topbar,
   children,
 }: PropsWithChildren<{
   rail: ReactNode;
+  contentHasMain?: boolean;
   topbar?: ReactNode;
 }>) {
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 overflow-hidden text-[rgb(var(--wb-color-text-primary))]">
-      <div data-testid="platform-preview-rail" className="flex h-full min-h-0 shrink-0">
+    <div className="wb-workspace relative flex h-full min-h-0 w-full min-w-0 overflow-hidden text-[rgb(var(--wb-color-text-primary))]">
+      <div data-testid="platform-preview-rail" className="wb-rail flex h-full min-h-0 shrink-0">
         {rail}
       </div>
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -47,7 +49,7 @@ export function PlatformPreviewFrame({
             {topbar}
           </div>
         ) : null}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</main>
+        <div role={contentHasMain ? undefined : "main"} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
       </div>
     </div>
   );
@@ -59,6 +61,42 @@ export function PlatformRail(props: {
   items: PlatformRailItem[];
   footerItems?: PlatformRailItem[];
 }) {
+  const navigationId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const phone = window.matchMedia?.("(max-width: 639px)");
+    const switchLayout = () => {
+      if (phone.matches) {
+        if (rail.current?.contains(document.activeElement)) toggle.current?.focus();
+      } else {
+        if (menu.current?.matches(":popover-open")) menu.current.hidePopover();
+        else if (document.activeElement !== toggle.current) return;
+        rail.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+      }
+    };
+    phone?.addEventListener("change", switchLayout);
+    return () => phone?.removeEventListener("change", switchLayout);
+  }, []);
+
+  const navigate = (event: KeyboardEvent<HTMLElement>) => {
+    const items = [...event.currentTarget.querySelectorAll("button")];
+    const index = items.indexOf(event.target as HTMLButtonElement);
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = (index + 1) % items.length; break;
+      case "ArrowUp": next = (index + items.length - 1) % items.length; break;
+      case "Home": next = 0; break;
+      case "End": next = items.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    items[next].focus();
+  };
+
   const renderRailItem = (item: PlatformRailItem) => (
     <Tooltip key={item.id} label={item.label} side="right">
       <Button
@@ -70,7 +108,7 @@ export function PlatformRail(props: {
         aria-label={item.label}
         aria-current={item.active ? "page" : undefined}
         className={cn(
-          "relative h-8 w-8 rounded-[8px]",
+          "relative h-8 w-8 max-[539px]:h-11 max-[539px]:w-11 rounded-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))]",
           item.active
             ? "border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control hover:bg-[rgb(var(--wb-color-bg-surface))] hover:text-[rgb(var(--wb-color-text-primary))]"
             : "text-[rgb(var(--wb-color-text-secondary))] hover:bg-[rgb(var(--wb-color-bg-surface-hover))] hover:text-[rgb(var(--wb-color-text-primary))]",
@@ -82,30 +120,72 @@ export function PlatformRail(props: {
   );
 
   return (
-    <aside className="flex h-full min-h-0 w-12 flex-col items-center overflow-hidden border-r border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
-      <div className="flex h-12 w-full shrink-0 items-center justify-center border-b border-[rgb(var(--wb-color-border-hairline))]">
-        <div
-          className={cn(
-            "flex h-7 w-7 items-center justify-center rounded-[7px]",
-            props.brandSurface === "plain"
-              ? "bg-transparent text-[rgb(var(--wb-color-text-primary))]"
-              : "bg-[rgb(var(--wb-color-accent-primary))] text-white",
-          )}
-        >
-          {props.brand}
-        </div>
-      </div>
-
-      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-2.5">
-        {props.items.map(renderRailItem)}
+    <>
+      <Button
+        ref={toggle}
+        aria-label="Workspace navigation"
+        variant="ghost"
+        size="icon"
+        className="wb-rail-toggle"
+        popoverTarget={navigationId}
+      >
+        <Menu size={18} />
+      </Button>
+      <nav
+        ref={menu}
+        id={navigationId}
+        popover="auto"
+        aria-label="Workspace"
+        onToggle={event => {
+          if (event.currentTarget.matches(":popover-open")) event.currentTarget.querySelector("button")?.focus();
+        }}
+        onKeyDown={navigate}
+        onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== toggle.current) {
+            event.currentTarget.hidePopover();
+          }
+        }}
+        className="wb-rail-menu m-0 w-48 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] p-1 wb-shadow-popover">
+        {[...props.items, ...(props.footerItems ?? [])].map(item => (
+          <Button
+            key={item.id}
+            variant="ghost"
+            aria-current={item.active ? "page" : undefined}
+            className="!h-11 w-full !justify-start gap-3"
+            onClick={() => {
+              menu.current?.hidePopover();
+              toggle.current?.focus();
+              item.onClick?.();
+            }}>
+            {item.icon} {item.label}
+          </Button>
+        ))}
       </nav>
-
-      {props.footerItems && props.footerItems.length > 0 ? (
-        <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-[rgb(var(--wb-color-border-hairline))] py-2.5">
-          {props.footerItems.map(renderRailItem)}
+      <aside ref={rail} className="flex h-full min-h-0 relative z-40 w-12 flex-col items-center border-r border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))]">
+        <div className="flex h-12 w-full shrink-0 items-center justify-center border-b border-[rgb(var(--wb-color-border-hairline))]">
+          <div
+            className={cn(
+              "flex h-7 w-7 items-center justify-center rounded-[7px]",
+              props.brandSurface === "plain"
+                ? "bg-transparent text-[rgb(var(--wb-color-text-primary))]"
+                : "bg-[rgb(var(--wb-color-accent-primary))] text-white",
+            )}
+          >
+            {props.brand}
+          </div>
         </div>
-      ) : null}
-    </aside>
+
+        <nav aria-label="Workspace" className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-2.5">
+          {props.items.map(renderRailItem)}
+        </nav>
+
+        {props.footerItems && props.footerItems.length > 0 ? (
+          <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-[rgb(var(--wb-color-border-hairline))] py-2.5">
+            {props.footerItems.map(renderRailItem)}
+          </div>
+        ) : null}
+      </aside>
+    </>
   );
 }
 
@@ -117,16 +197,35 @@ export function PlatformTopbar(props: {
   actions?: ReactNode;
 }) {
   return (
-    <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-3.5">
-      <div className="flex min-w-0 items-center justify-self-start">{props.breadcrumbs}</div>
-      <div className="justify-self-center">{props.center}</div>
+    <nav aria-label="Workflow workspace" className="grid shrink-0 max-[539px]:gap-x-1 max-[539px]:gap-y-1 max-[539px]:py-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] px-2 py-2 sm:px-3.5 min-[768px]:h-12 min-[768px]:grid-cols-[minmax(0,1fr)_auto_auto] min-[1120px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] min-[768px]:py-0">
+      <div className="flex w-full min-w-0 items-center">{props.breadcrumbs}</div>
+      <div className="max-[767px]:col-span-2 max-[767px]:row-start-2 justify-self-center">{props.center}</div>
       <div className="flex shrink-0 items-center justify-end justify-self-end gap-1.5">
         {props.environment}
         {props.search}
         {props.actions}
       </div>
-    </header>
+    </nav>
   );
+}
+
+export function handleTabListKeyDown(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not(:disabled):not([aria-disabled="true"])'));
+  const current = tabs.indexOf(event.target as HTMLElement);
+  if (current < 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowLeft": next = (current + tabs.length - 1) % tabs.length; break;
+    case "ArrowRight": next = (current + 1) % tabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  tabs[next].focus();
+  if (next !== current) tabs[next].click();
 }
 
 export function PlatformSegmentedTabs(props: { tabs: PlatformWorkspaceTab[] }) {
@@ -134,7 +233,9 @@ export function PlatformSegmentedTabs(props: { tabs: PlatformWorkspaceTab[] }) {
     <div
       data-testid="workflow-workspace-tabs"
       role="tablist"
-      className="inline-flex h-8 items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5"
+      aria-label="Workspace views"
+      onKeyDown={handleTabListKeyDown}
+      className="inline-flex h-8 max-[539px]:h-[50px] items-center rounded-[8px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface-subtle))] p-0.5"
     >
       {props.tabs.map((tab) => (
         <button
@@ -142,10 +243,11 @@ export function PlatformSegmentedTabs(props: { tabs: PlatformWorkspaceTab[] }) {
           type="button"
           role="tab"
           aria-selected={Boolean(tab.active)}
+          tabIndex={tab.active ? 0 : -1}
           disabled={tab.disabled}
           onClick={tab.onClick}
           className={cn(
-            "inline-flex h-[26px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 disabled:opacity-45",
+            "inline-flex h-[26px] max-[539px]:h-11 items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium tracking-[-0.01em] transition-[background-color,color,box-shadow] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--wb-color-accent-primary))] disabled:opacity-45",
             tab.active
               ? "bg-[rgb(var(--wb-color-bg-surface))] text-[rgb(var(--wb-color-text-primary))] wb-shadow-control"
               : "text-[rgb(var(--wb-color-text-secondary))] hover:text-[rgb(var(--wb-color-text-primary))]",
@@ -246,7 +348,7 @@ export function PlatformInspectorFrame({
       )}
       style={{ width: width ?? "min(100%, 24rem)", maxWidth: "100%" }}
     >
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[rgb(var(--wb-color-border-hairline))] px-2.5">
+      <div className="wb-inspector-tabs flex h-11 shrink-0 items-center justify-between border-b border-[rgb(var(--wb-color-border-hairline))] px-2.5">
         <div className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar">
           {visibleTabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -254,6 +356,7 @@ export function PlatformInspectorFrame({
               <button
                 key={tab.id}
                 id={`inspector-tab-${tab.id}`}
+                aria-pressed={isActive}
                 type="button"
                 onClick={() => onTabChange(tab.id)}
                 className={cn(
@@ -263,7 +366,7 @@ export function PlatformInspectorFrame({
                     : "text-[rgb(var(--wb-color-text-muted))] hover:text-[rgb(var(--wb-color-text-primary))]",
                 )}
               >
-                <span className={cn(isActive ? "text-[rgb(var(--wb-color-accent-primary))]" : "opacity-80")}>
+                <span className={cn("max-[359px]:hidden", isActive ? "text-[rgb(var(--wb-color-accent-primary))]" : "opacity-80")}>
                   {tab.icon}
                 </span>
                 <span>{tab.label}</span>

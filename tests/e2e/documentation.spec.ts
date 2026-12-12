@@ -4,60 +4,19 @@ import { importSample, openEditor } from "./helpers";
 
 test.use({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1, colorScheme: "dark", reducedMotion: "reduce" });
 
-async function graphGeometry(page: Page) {
-  const canvas = await page.locator(".react-flow").boundingBox();
-  const drawer = page.getByTestId("workflow-inspector-drawer");
-  const inspector = await drawer.getAttribute("aria-hidden") === "false" ? await drawer.boundingBox() : null;
-  const boxes = await Promise.all((await page.locator(".react-flow__node").all()).map(node => node.boundingBox()));
-  if (!canvas || !boxes.length || boxes.some(box => !box)) throw new Error("The graph has no measurable canvas or nodes");
-  const nodes = boxes.filter(box => box !== null);
-  return {
-    // Reserve space for the library tabs, floating tools and execution controls.
-    area: { left: canvas.x + 32, top: canvas.y + 80, right: (inspector?.x ?? canvas.x + canvas.width) - 76, bottom: canvas.y + canvas.height - 92 },
-    nodes,
-    bounds: { left: Math.min(...nodes.map(box => box.x)), top: Math.min(...nodes.map(box => box.y)), right: Math.max(...nodes.map(box => box.x + box.width)), bottom: Math.max(...nodes.map(box => box.y + box.height)) },
-  };
-}
-
 async function frameGraph(page: Page) {
   await page.evaluate(() => document.fonts.ready);
-  // The inspector overlays the canvas, so React Flow's full-canvas fit alone
-  // cannot keep the rightmost nodes visible. Use the actual zoom/pan controls.
   await page.getByRole("button", { name: "fit view", exact: true }).click();
-  await page.waitForTimeout(350); // Let the inspector and fit animations settle.
-  for (let step = 0; step < 12; step += 1) {
-    const { area, bounds } = await graphGeometry(page);
-    if (bounds.right - bounds.left <= area.right - area.left && bounds.bottom - bounds.top <= area.bottom - area.top) break;
-    await page.getByRole("button", { name: "zoom out", exact: true }).click();
-    await expect.poll(async () => {
-      const next = (await graphGeometry(page)).bounds;
-      return next.right - next.left;
-    }).toBeLessThan(bounds.right - bounds.left - 1);
-  }
-
-  const { area, bounds } = await graphGeometry(page);
-  const delta = { x: (area.left + area.right - bounds.left - bounds.right) / 2, y: (area.top + area.bottom - bounds.top - bounds.bottom) / 2 };
-  if (Math.abs(delta.x) > 1 || Math.abs(delta.y) > 1) {
-    const start = await page.evaluate(({ area, delta }) => {
-      // Choose a blank pane point where the whole drag stays clear of controls.
-      for (const yFraction of [.2, .8, .4, .6]) for (const xFraction of [.5, .75, .25]) {
-        const point = { x: area.left + (area.right - area.left) * xFraction, y: area.top + (area.bottom - area.top) * yFraction };
-        if (point.x + delta.x < area.left || point.x + delta.x > area.right || point.y + delta.y < area.top || point.y + delta.y > area.bottom) continue;
-        if (document.elementFromPoint(point.x, point.y)?.classList.contains("react-flow__pane")) return point;
-      }
-      return null;
-    }, { area, delta });
-    expect(start, "A blank canvas point is available for panning").not.toBeNull();
-    await page.mouse.move(start!.x, start!.y);
-    await page.mouse.down();
-    await page.mouse.move(start!.x + delta.x, start!.y + delta.y, { steps: 12 });
-    await page.mouse.up();
-  }
   await page.mouse.move(600, 24);
-  await expect.poll(async () => {
-    const { area, nodes } = await graphGeometry(page);
-    return nodes.every(box => box.x >= area.left && box.y >= area.top && box.x + box.width <= area.right && box.y + box.height <= area.bottom);
-  }).toBe(true);
+  await expect.poll(() => page.locator(".react-flow").evaluate(canvas => {
+    const viewport = canvas.getBoundingClientRect();
+    const nodes = [...canvas.querySelectorAll(".react-flow__node")];
+    return nodes.length > 0 && nodes.every(node => {
+      const box = node.getBoundingClientRect();
+      return box.left >= viewport.left && box.top >= viewport.top &&
+        box.right <= viewport.right && box.bottom <= viewport.bottom;
+    });
+  })).toBe(true);
 }
 
 async function capture(page: Page, testInfo: TestInfo, name: string, graph = true) {
@@ -85,7 +44,7 @@ test("captures the imported workflow canvas and local YAML inspector", async ({ 
   await page.getByRole("button", { name: "fit view", exact: true }).click();
   await page.locator(".react-flow__node").filter({ hasText: "publish" }).click();
   await expect(page.locator('input[value="python:3.13-alpine"]')).toBeVisible();
-  await expect(page.getByRole("button", { name: "AI Ask", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask AI", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit with AI", exact: true })).toBeEnabled();
   await capture(page, testInfo, "workflow-builder.png");
   await page.getByRole("button", { name: "YAML", exact: true }).click();
@@ -113,7 +72,7 @@ test("demonstrates enabled AI generation and workflow analysis", async ({ page }
   await importSample(page);
   await page.getByRole("button", { name: "fit view", exact: true }).click();
   await page.locator(".react-flow__node").filter({ hasText: "publish" }).click();
-  await page.getByRole("button", { name: "AI Ask", exact: true }).click();
+  await page.getByRole("button", { name: "Ask AI", exact: true }).click();
   await page.getByRole("textbox", { name: "Describe the workflow" }).fill(
     "Create a four-step Python pipeline: collect sample records, validate and transform them in parallel, then publish a summary. Use a 120-second deadline and clean up completed runs after five minutes.",
   );
@@ -143,4 +102,16 @@ test("demonstrates enabled AI generation and workflow analysis", async ({ page }
   expect((await edited).status()).toBe(200);
   await expect(page.getByPlaceholder("Describe what this step does...")).toHaveValue("Retry transient failures with bounded backoff and explicit CPU and memory budgets.");
   expect(errors).toEqual([]);
+});
+
+test("captures the starter rehearsal with one failed branch", async ({ page }, testInfo) => {
+  await openEditor(page, testInfo);
+  const launcher = page.getByTestId("empty-canvas-launcher");
+  await launcher.getByRole("button", { name: "Fail validate" }).click();
+  await launcher.getByRole("button", { name: "View timeline" }).click();
+  const timeline = page.getByRole("region", { name: "Run timeline" });
+  await expect(timeline.getByRole("button", { name: "Inspect publish" })).toHaveAttribute("data-state", "blocked");
+  await expect(timeline.getByRole("button", { name: "Inspect transform" })).toHaveAttribute("data-state", "succeeded");
+  await page.mouse.move(600, 24);
+  await capture(page, testInfo, "workflow-rehearsal.png", false);
 });

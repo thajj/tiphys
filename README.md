@@ -5,35 +5,51 @@
 
 # Tiphys
 
-**Design visually. Run on Argo.**
+Tiphys is an open source visual editor for Argo Workflows. Build a pipeline on the canvas or paste an existing YAML manifest. Rehearse a failure in your browser to see which steps can finish and which ones have to wait. When you submit a workflow, your Argo installation runs it.
 
-Tiphys is an open-source visual editor for Argo Workflows. Drag components from the left-hand library, configure them, and draw connections without writing YAML. Or copy an existing Argo manifest, paste it onto the canvas, and start with its graph.
-
-Inspect the generated YAML and follow runs through status and logs. Your existing Argo installation executes the workflows.
-
-**Tiphys is a proof of concept, and I plan to keep developing it.** I’d welcome [feedback](https://github.com/thajj/tiphys/issues) on what works, what gets in your way, and what you’d like to see next. Ideas, bug reports, and real workflow examples will help me decide what to work on.
+Tiphys is a proof of concept. [Share feedback or a workflow example](https://github.com/thajj/tiphys/issues).
 
 [Get started](#quickstart) · [Deploy on Kubernetes](docs/production.md) · [Compatibility](docs/production.md#recorded-live-compatibility-check) · [Contribute](CONTRIBUTING.md) · [CI](https://github.com/thajj/tiphys/actions/workflows/ci.yaml) · [Report a bug](https://github.com/thajj/tiphys/issues)
 
 ## Watch the walkthrough
 
-https://github.com/user-attachments/assets/39629670-35a4-4fb3-aa98-5cdd3c9ef4df
+[![Watch the Tiphys walkthrough](docs/media/tiphys-showcase-poster.png)](https://github.com/thajj/tiphys/raw/refs/heads/main/docs/media/tiphys-showcase.mp4)
 
-[Download WebM](docs/media/tiphys-showcase.webm) · [Download MP4](docs/media/tiphys-showcase.mp4) · [Static screenshots](#workspace-tour)
+[Watch the MP4](https://github.com/thajj/tiphys/raw/refs/heads/main/docs/media/tiphys-showcase.mp4) · [Download WebM](docs/media/tiphys-showcase.webm) · [Static screenshots](#workspace-tour)
 
-*Two minutes in the actual Tiphys editor: drag components, configure tasks, connect steps, then paste an official Argo example. The recording uses the compiled app with editor permissions, sample services, and dummy credentials. No workloads are executed. The AI screenshot uses a sample Gemini response.*
+The walkthrough shows how to build and connect three steps, import Argo's diamond example and rehearse a failure. Watch what happens to C and D when B fails. The recording uses sample services and submits no workloads. The AI screenshot uses a sample Gemini response.
 
 ## Workspace tour
 
+### Rehearse a workflow in your browser
+
+On the empty canvas, play the starter preview or drag the time slider. Click `validate` to simulate a failure. This blocks `publish` while `transform` finishes. The preview leaves the draft empty until you click **Try starter pipeline**.
+
+Click **View timeline** to inspect the failure in **Rehearse**. You can also rehearse a workflow you built or imported. Tiphys keeps pending YAML edits when you switch between **Editor**, **Rehearse** and **Executions**. Apply those edits to include them in a rehearsal.
+
+![Tiphys shows a simulated failure in validate, a completed transform step and a blocked publish step on the graph and timeline](docs/images/workflow-rehearsal.png)
+
+Try these experiments on the starter pipeline.
+
+1. Click **Reset**. Play the timeline or drag the time control. At 8 seconds, `validate` and `transform` start together. The pipeline finishes at 24 seconds.
+2. Select `validate` and click **Try 4s**. The finish time stays at 24 seconds because `publish` still waits for `transform`. Shorten `transform` to 4 seconds too. The pipeline now finishes at 20 seconds.
+3. Reset the scenario and choose **Try one at a time**. The estimate rises to 32 seconds. **Critical path** marks one sequence of steps that determines the finish time, including waits for a free slot.
+
+Tiphys uses sample durations by step type and reads fixed suspension times. You can change the estimates and the limit on parallel steps. The timeline compares your scenario with the original schedule. If the workflow has a deadline, Tiphys shows how much time remains or how far the estimate exceeds it.
+
+The rehearsal uses the dependencies on the canvas. Each step requires all its parents to succeed. Independent branches continue after a failure. Tiphys skips conditions, retries, loop expansion and cluster scheduling. For graphs with more than 500 steps, use the timeline to inspect steps. Leaving the rehearsal clears the scenario. Rehearsing never changes your manifest or submits a workflow.
+
 ### Build a workflow without writing YAML
 
-1. Open **Library** on the left. Drag a **Container**, an **HTTP Request**, and a **Suspend** component onto the empty canvas.
-2. Select each node to configure it in the inspector. In this example, `prepare` uses `busybox:1.37` and the default `echo hello` command; `check-api` sends a GET request to `https://example.com`; `approve` has an empty duration so it waits for approval.
-3. Draw connections between the nodes' output and input dots: `prepare` → `check-api` → `approve`. Use the layout controls to arrange the graph, then open **YAML** to inspect the generated manifest.
+1. Open **Library** in the upper left. Drag a **Container**, an **HTTP Request**, and a **Suspend** step onto the empty canvas. You can also click each step to add it.
+2. Select a step to open the inspector. Name the container `prepare` and set its image to `busybox:1.37`. Keep the default `echo hello` command. Name the request `check-api` and set its address to `https://example.com`. Name the last step `approve` and leave the duration empty so it waits for approval.
+3. Connect the output of `prepare` to the input of `check-api`. Connect `check-api` to `approve` the same way. Use **Arrange** in the lower left. Open **YAML** to inspect the generated manifest.
 
-![Tiphys with the component Library open on the left, three connected nodes on the canvas, and the prepare container settings in the right-hand inspector](docs/images/workflow-builder.png)
+The upper right controls toggle the output panel and the inspector. Use the expand button beside a code field to edit it in the full window. Click **Save and close** or press **Command+S** or **Control+S** to apply the edit. **Cancel** or **Escape** discards the fullscreen edit for a step. In the workflow and template YAML editors, **Escape** returns to the inspector with your draft intact.
 
-*The component library, connected graph, and configuration form stay in the same workspace. Node settings also include inputs, outputs, retries, and conditions.*
+![The sample pipeline with the publish step selected and its container settings open](docs/images/workflow-builder.png)
+
+*The sample pipeline in this screenshot comes from [hello-workflow.yaml](examples/hello-workflow.yaml).*
 
 ### Start from an official Argo YAML example
 
@@ -42,7 +58,7 @@ https://github.com/user-attachments/assets/39629670-35a4-4fb3-aa98-5cdd3c9ef4df
 3. Choose **Open in New Tab** in the import dialog. Tiphys displays the four-step diamond: A branches into B and C, then both join at D. Your other draft stays open.
 4. Select a node to change its settings, or open **YAML** to inspect and edit the manifest. Set the workflow namespace to match your Argo connection before submitting it.
 
-![Official Argo diamond example imported into Tiphys, with A branching to B and C before D and the generated YAML open beside the graph](docs/images/yaml-editor.png)
+![The sample pipeline branches into validate and transform beside the editable YAML manifest](docs/images/yaml-editor.png)
 
 *Copy a working example, paste it, and continue in the visual editor.*
 
@@ -50,9 +66,9 @@ Tiphys serves Monaco, its language workers, and the Argo schema locally, with va
 
 ### Draft with AI
 
-Use **AI Ask** to draft a workflow, **Analyze with AI** for feedback on dependencies and configuration, or **Edit with AI** to change a node. Administrators enable the server-side Gemini integration; access follows editor permissions. Review generated changes before running them.
+Use **Ask AI** to draft a workflow, **Analyze with AI** for feedback on dependencies and configuration, or **Edit with AI** to change a node. Administrators enable the server-side Gemini integration; access follows editor permissions. Review generated changes before running them.
 
-![Tiphys AI Ask panel beside the workflow graph, with a prompt to collect records, validate and transform them in parallel, and publish a summary](docs/images/ai-assistant.png)
+![Tiphys Ask AI panel beside the workflow graph, with a prompt to collect records, validate and transform them in parallel, and publish a summary](docs/images/ai-assistant.png)
 
 *A prompt for a separate four-step pipeline, ready to generate a draft.*
 
@@ -82,11 +98,15 @@ Start with the [hello workflow](examples/hello-workflow.yaml). It uses the `work
 
 ## Runs, templates, and drafts
 
-Click **Execute** to submit a workflow. **Submitted** means Argo accepted the request. Open **View runs** or **Workflows** to check its actual phase and logs, or to suspend and resume it. **Dry run** simulates the graph without running containers.
+Click **Run** to submit a workflow. **Submitted** means Argo accepted the request. Open **View runs** or **Workflows** to check the phase and logs or to suspend and resume a run. If the development gateway cannot reach Argo, it labels the local run **Preview only**.
+
+**Dry run** plays the local schedule in at most eight seconds. The log timestamps show estimated workflow time. Switching workflow tabs stops the simulation and clears its output. Tiphys does not save simulated states in your draft.
 
 Use **Publish** to create a WorkflowTemplate and **Update** to save changes. Find and reuse stored templates in the **Templates** library. Argo stores these resources in the cluster, and updates include the current resource revision so it can reject conflicting changes.
 
-In production, Tiphys saves drafts on disk for each signed-in user and keeps recovery copies in the browser. The editor reports failed saves.
+Each open tab has its own Undo history. Use Command+Z or Control+Z on the canvas to restore an edit or a deleted step and its connections. Add Shift to redo. Press F2 on a workflow tab to rename it.
+
+In production, Tiphys saves drafts on disk for each signed-in user. The editor keeps a browser copy while a save is pending. When you reload before a save finishes, Tiphys restores the pending edits if the server still has the previous version. If the server also changed and the local edit is newer, you can open the local copies in separate tabs.
 
 ## Deploy on Kubernetes
 

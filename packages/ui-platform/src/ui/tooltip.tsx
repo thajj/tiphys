@@ -57,7 +57,7 @@ export function Tooltip({
         id={tooltipId}
         role="tooltip"
         className={cn(
-          "pointer-events-none invisible absolute z-50 rounded-[8px] bg-[rgb(var(--wb-color-cta-bg))] text-[11.5px] leading-snug tracking-[-0.005em] text-[rgb(var(--wb-color-cta-fg))] opacity-0 shadow-[0_8px_20px_rgba(0,0,0,0.2)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 group-focus:visible group-focus:opacity-100",
+          "pointer-events-none invisible absolute z-50 rounded-[8px] bg-[rgb(var(--wb-color-cta-bg))] text-[11.5px] leading-snug tracking-[-0.005em] text-[rgb(var(--wb-color-cta-fg))] opacity-0 shadow-[0_8px_20px_rgba(0,0,0,0.2)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100",
           description ? "w-60 whitespace-normal px-2.5 py-2 text-left" : "whitespace-nowrap px-2 py-1 font-medium",
           sideClass[side][align],
         )}

@@ -1,0 +1,77 @@
+.wb-operations {
+  container: operations / inline-size;
+}
+
+@container operations (max-width: 50rem) {
+  .wb-operations-behind-inspector {
+    display: none;
+  }
+
+  .wb-run-inspector, .wb-template-inspector {
+    width: 100% !important;
+  }
+}
+
+.wb-operations-empty {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(0.75rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+
+.wb-operations-empty > div {
+  margin: auto;
+  height: auto;
+  width: min(100%, 28rem);
+}
+
+/* Use the space beside the inspector to choose which columns fit. */
+.wb-operations-table {
+  container-type: inline-size;
+  scroll-padding-top: 2.5rem;
+}
+
+.wb-operations-table > div {
+  overflow: visible;
+}
+
+.wb-run-table th:nth-child(2) { width: 8rem; }
+.wb-run-table th:nth-child(3) { width: 25%; }
+.wb-run-table th:nth-child(4) { width: 7rem; }
+.wb-template-table th:nth-child(2) { width: 35%; }
+.wb-operation-summary { display: none; }
+
+@container (max-width: 39rem) {
+  .wb-run-table :is(th, td):nth-child(3) {
+    display: none;
+  }
+}
+
+@container (max-width: 29rem) {
+  .wb-run-table :is(th, td):last-child,
+  .wb-template-table :is(th, td):nth-child(2) {
+    display: none;
+  }
+
+  .wb-run-table :is(th, td):nth-child(2) {
+    width: 7.5rem;
+    border-right: 0;
+  }
+
+  .wb-template-table th:last-child { width: 5.5rem; }
+  .wb-operation-summary { display: block; margin-top: 0.125rem; }
+}
+
+.wb-run-inspector :is(h3, p, pre) {
+  overflow-wrap: anywhere;
+}
+
+.wb-run-inspector h3 {
+  white-space: normal;
+}
+
+.wb-run-inspector pre {
+  white-space: pre-wrap;
+}

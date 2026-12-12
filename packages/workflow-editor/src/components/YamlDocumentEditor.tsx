@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import Editor, { useMonaco } from "@monaco-editor/react";
 import type { editor as MonacoEditor } from "monaco-editor";
-import { Check, Copy, Download, Edit2, Info, Save, WandSparkles, X } from "lucide-react";
+import { loadAll } from "js-yaml";
+import { Check, Copy, Download, Edit2, Info, Maximize2, Minimize2, Save, WandSparkles, X } from "lucide-react";
 import { Button, PlatformStatusBadge, usePlatformTheme } from "@tiphys/ui-platform";
 import { ensureMonacoYaml } from "../yaml/monacoYaml";
 
@@ -19,12 +21,14 @@ type YamlDocumentEditorProps = {
   documentId?: string;
   readOnly?: boolean;
   compact?: boolean;
+  expandable?: boolean;
   schemaLabel?: string;
   helpText?: string;
   applyLabel?: string;
   applySuccessMessage?: string;
   downloadFileName?: string;
   onApply?: (value: string) => Promise<void> | void;
+  onEditingChange?: (editing: boolean) => void;
   onClose?: () => void;
   /** A persistent message about the document itself, shown above the editor. */
   notice?: FeedbackState;
@@ -48,15 +52,89 @@ const messageToneClasses: Record<FeedbackTone, string> = {
     "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] text-[rgb(var(--wb-color-text-secondary))]",
 };
 
+// Monaco reports diagnostics asynchronously. Check the current text again on save.
+export function yamlSyntaxError(text: string): string | undefined {
+  try {
+    if (!loadAll(text).length) return "Enter a YAML document before saving.";
+  } catch (error) {
+    return error instanceof Error ? error.message.split("\n")[0] : "Check the YAML syntax.";
+  }
+}
+
 export function YamlDocumentEditor(props: YamlDocumentEditorProps) {
   // A draft belongs to its source document. Changing documents must not carry
   // an unapplied edit into the next workflow or template's Apply callback.
-  return <YamlDocumentEditorContent key={props.documentId ?? props.path} {...props} />;
+  const key = props.documentId ?? props.path;
+  return props.expandable
+    ? <ExpandableDocument key={key} {...props} />
+    : <YamlDocumentEditorContent key={key} {...props} />;
 }
 
-function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
+function ExpandableDocument(props: YamlDocumentEditorProps) {
+  const [expanded, setExpanded] = useState(false);
+  const dock = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // Keep the same Monaco instance, selection and undo history in both sizes.
+  const [host] = useState(() => {
+    const element = document.createElement("div");
+    element.className = "h-full min-h-0 min-w-0";
+    return element;
+  });
+
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    const panel = dock.current!;
+    if (!expanded) {
+      const returning = host.parentElement === modal;
+      panel.append(host);
+      if (returning) toggle.current?.focus({ preventScroll: true });
+      return;
+    }
+    modal.append(host);
+    modal.showModal();
+    toggle.current?.focus({ preventScroll: true });
+    return () => modal.close();
+  }, [expanded, host]);
+
+  const label = expanded ? "Exit fullscreen" : "Expand YAML editor";
+  const control = (
+    <Button ref={toggle} size="icon-sm" variant="ghost" title={label} aria-label={label}
+      onClick={() => setExpanded(!expanded)}>
+      {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+    </Button>
+  );
+
+  return (
+    <div className="contents"
+      onKeyDownCapture={event => {
+        if (expanded && event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          setExpanded(false);
+        }
+      }}
+      onKeyDown={event => { if (expanded) event.stopPropagation(); }}
+      onPaste={event => { if (expanded) event.stopPropagation(); }}
+    >
+      <div ref={dock} className="h-full min-h-0 min-w-0 flex-1" />
+      <dialog
+        ref={dialog}
+        aria-label={props.title}
+        className="nokey fixed inset-0 m-0 h-[100dvh] w-screen max-h-none max-w-none overflow-hidden border-0 p-0 text-inherit"
+        onCancel={event => { event.preventDefault(); setExpanded(false); }}
+      />
+      {createPortal(<YamlDocumentEditorContent {...props} sizeControl={control} />, host)}
+    </div>
+  );
+}
+
+function YamlDocumentEditorContent(props: YamlDocumentEditorProps & { sizeControl?: ReactNode }) {
   const monaco = useMonaco();
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  const originalValue = useRef(props.value);
   const { theme } = usePlatformTheme();
   const editorTheme = theme === "dark" ? "vs-dark" : "vs-light";
   const [draftValue, setDraftValue] = useState(props.value);
@@ -65,6 +143,16 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
   const [markers, setMarkers] = useState<MonacoMarker[]>([]);
+
+  useEffect(() => {
+    props.onEditingChange?.(isEditing);
+  }, [isEditing, props.onEditingChange]);
+
+  useLayoutEffect(() => {
+    if (isEditing) editorRef.current?.focus();
+    else if (wasEditing.current) editButton.current?.focus();
+    wasEditing.current = isEditing;
+  }, [isEditing]);
 
   useEffect(() => {
     if (!isEditing) {
@@ -132,7 +220,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
 
   const canEdit = !props.readOnly && Boolean(props.onApply);
   const canApply =
-    Boolean(props.onApply) &&
+    isEditing && canEdit &&
     draftValue !== props.value &&
     markerSummary.errors === 0 &&
     !isApplying;
@@ -165,7 +253,14 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
   };
 
   const handleApply = async () => {
-    if (!props.onApply) {
+    if (!canApply || !props.onApply) {
+      return;
+    }
+
+    const syntaxError = yamlSyntaxError(draftValue);
+    if (syntaxError) {
+      setFeedback({ tone: "danger", message: syntaxError });
+      editorRef.current?.focus();
       return;
     }
 
@@ -207,9 +302,18 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
         : "success";
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]">
-      <div className="border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-3.5 py-2.5">
-        <div className="flex items-center justify-between gap-2">
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[rgb(var(--wb-color-bg-surface))]"
+      onKeyDownCapture={event => {
+        if (!isEditing || event.nativeEvent.isComposing || !(event.metaKey || event.ctrlKey) ||
+            event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
+        event.preventDefault();
+        event.stopPropagation();
+        void handleApply();
+      }}
+    >
+      <div className="custom-scrollbar max-h-[45%] shrink-0 overflow-y-auto border-b border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-sidebar))] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[rgb(var(--wb-color-text-primary))]">
               {props.title}
@@ -221,7 +325,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span title={props.schemaLabel ? `Validated against ${props.schemaLabel}` : undefined}>
               <PlatformStatusBadge tone={validationTone}>
                 {markerSummary.errors} errors
@@ -232,11 +336,13 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
                 {markerSummary.warnings} warnings
               </PlatformStatusBadge>
             ) : null}
+            {props.sizeControl}
             {props.onClose ? (
               <Button
                 variant="ghost"
                 size="icon-sm"
                 onClick={props.onClose}
+                disabled={isApplying}
                 aria-label="Close YAML editor"
               >
                 <X size={14} />
@@ -253,6 +359,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
                   size="sm"
                   onClick={() => void handleApply()}
                   disabled={!canApply}
+                  aria-keyshortcuts="Control+S Meta+S"
                 >
                   <Save size={12} />
                   {isApplying ? "Applying…" : props.applyLabel || "Apply"}
@@ -260,6 +367,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!canEdit || isApplying}
                   onClick={() => void handleFormat()}
                 >
                   <WandSparkles size={12} />
@@ -269,15 +377,18 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
                   size="sm"
                   variant="ghost"
                   onClick={handleCancel}
+                  disabled={isApplying}
                 >
                   Cancel
                 </Button>
               </>
             ) : canEdit ? (
               <Button
+                ref={editButton}
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  originalValue.current = props.value;
                   setFeedback(null);
                   setIsEditing(true);
                 }}
@@ -308,7 +419,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
           </div>
         </div>
 
-        {canEdit && isEditing ? (
+        {canEdit && isEditing && !props.compact ? (
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[rgb(var(--wb-color-text-muted))]">
             <span className="inline-flex items-center gap-1">
               Autocomplete <kbd className="wb-kbd">Ctrl+Space</kbd>
@@ -319,6 +430,11 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
             </span>
           </div>
         ) : null}
+        {isEditing && !isApplying && originalValue.current !== props.value && draftValue !== props.value && (
+          <p role="alert" className="mt-2 text-xs text-[rgb(var(--wb-color-text-secondary))]">
+            This document changed during editing. Applying your draft will replace the newer version.
+          </p>
+        )}
       </div>
 
       {props.notice ? (
@@ -335,7 +451,8 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
       {feedback ? (
         <div className="border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
           <div
-            className={`rounded-lg border px-3 py-2 text-[12.5px] ${messageToneClasses[feedback.tone]}`}
+            role={feedback.tone === "danger" ? "alert" : "status"}
+            className={`break-words rounded-lg border px-3 py-2 text-[12.5px] ${messageToneClasses[feedback.tone]}`}
           >
             {feedback.message}
           </div>
@@ -343,7 +460,7 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
       ) : null}
 
       {detailMarkers.length > 0 ? (
-        <div className="border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
+        <div className="custom-scrollbar max-h-[25%] overflow-y-auto break-words border-b border-[rgb(var(--wb-color-border-hairline))] px-3.5 py-2.5">
           <div
             className={`rounded-lg border px-3 py-2.5 text-[12.5px] ${
               markerSummary.errors > 0
@@ -360,7 +477,15 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
             <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] leading-5">
               {detailMarkers.map((marker, index) => (
                 <li key={`${marker.message}-${marker.startLineNumber}-${index}`}>
-                  Line {marker.startLineNumber}, col {marker.startColumn}: {marker.message}
+                  <button type="button" className="w-full text-left hover:underline"
+                    onClick={() => {
+                      const editor = editorRef.current;
+                      editor?.setPosition({ lineNumber: marker.startLineNumber, column: marker.startColumn });
+                      editor?.revealLineInCenter(marker.startLineNumber);
+                      editor?.focus();
+                    }}>
+                    Line {marker.startLineNumber}, column {marker.startColumn}. {marker.message}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -380,15 +505,18 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
           value={currentValue}
           onMount={(editor) => {
             editorRef.current = editor;
+            if (isEditing) editor.focus();
           }}
           onChange={(nextValue) => {
-            if (isEditing) {
+            if (isEditing && canEdit && !isApplying) {
+              setFeedback(null);
               setDraftValue(nextValue || "");
             }
           }}
           options={{
+            ariaLabel: props.title,
             automaticLayout: true,
-            domReadOnly: !isEditing || props.readOnly,
+            domReadOnly: !isEditing || !canEdit || isApplying,
             folding: true,
             fontSize: 12.5,
             formatOnPaste: isEditing,
@@ -401,12 +529,13 @@ function YamlDocumentEditorContent(props: YamlDocumentEditorProps) {
               bottom: 12,
             },
             quickSuggestions: isEditing,
-            readOnly: !isEditing || props.readOnly,
+            readOnly: !isEditing || !canEdit || isApplying,
             renderValidationDecorations: "on",
             scrollBeyondLastLine: false,
             snippetSuggestions: "inline",
             suggestOnTriggerCharacters: isEditing,
             tabSize: 2,
+            tabFocusMode: true,
             wordWrap: "on",
           }}
         />
