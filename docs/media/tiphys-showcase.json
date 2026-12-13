@@ -13,115 +13,126 @@
     "copiedAndVerified": true
   },
   "source": {
-    "sha256": "8e69fbee08de9046c59fcfcd70fa15819470dfd4d5142d25047382acdaf4fcc4",
+    "sha256": "9b5c21f0ec3d088e70e8c6bda7c3d9e1c8138e3b721fe9e0d1492d9a94c09f82",
     "width": 1600,
-    "height": 1000,
+    "height": 904,
     "frameRate": 25,
-    "startSeconds": 0.723,
-    "endSeconds": 102.64
+    "startSeconds": 0.615,
+    "endSeconds": 78.34
   },
+  "captions": "HyperFrames 0.10.40 at 30 fps",
   "motion": "UI motion comes from the browser recording at its native frame rate. Exported camera movement is evaluated at 60 fps.",
-  "durationSeconds": 101.917,
+  "durationSeconds": 77.72500000000001,
   "primary": "tiphys-showcase.webm",
   "fallback": "tiphys-showcase.mp4",
   "poster": {
     "file": "tiphys-showcase-poster.png",
-    "seconds": 99,
+    "seconds": 75.5,
     "width": 1600,
     "height": 1000
   },
   "chapters": [
     {
       "chapter": 1,
-      "title": "Drag components onto the canvas",
+      "title": "Configure a container",
       "seconds": 0
     },
     {
       "chapter": 2,
-      "title": "Configure each step",
-      "seconds": 19.192
+      "title": "Check the API",
+      "seconds": 12.703
     },
     {
       "chapter": 3,
-      "title": "Draw the dependencies",
-      "seconds": 49.347
+      "title": "Wait for approval",
+      "seconds": 22.593
     },
     {
       "chapter": 4,
-      "title": "Import the Argo diamond example",
-      "seconds": 73.432
+      "title": "Connect the steps",
+      "seconds": 31.184
     },
     {
       "chapter": 5,
+      "title": "Review the YAML",
+      "seconds": 45.976
+    },
+    {
+      "chapter": 6,
+      "title": "Import a second workflow",
+      "seconds": 53.709
+    },
+    {
+      "chapter": 7,
       "title": "Rehearse a failure",
-      "seconds": 90.297
+      "seconds": 66.97
+    },
+    {
+      "chapter": 8,
+      "title": "C finishes. D stays blocked.",
+      "seconds": 72.718
     }
   ],
   "readingHolds": [
     {
       "scene": "Empty canvas and component library",
-      "startSeconds": 0,
-      "endSeconds": 2.002
-    },
-    {
-      "scene": "Three steps added from Library",
-      "startSeconds": 17.39,
-      "endSeconds": 19.192
+      "startSeconds": 0.001,
+      "endSeconds": 2.004
     },
     {
       "scene": "Container settings",
-      "startSeconds": 24.931,
-      "endSeconds": 26.735
+      "startSeconds": 9.117,
+      "endSeconds": 10.921
     },
     {
       "scene": "HTTP method and URL",
-      "startSeconds": 35.472,
-      "endSeconds": 37.276
+      "startSeconds": 19.887,
+      "endSeconds": 21.69
     },
     {
       "scene": "Manual approval has no time limit",
-      "startSeconds": 44.485,
-      "endSeconds": 46.091
+      "startSeconds": 28.678,
+      "endSeconds": 30.281
     },
     {
       "scene": "Connected horizontal workflow",
-      "startSeconds": 59.486,
-      "endSeconds": 61.291
+      "startSeconds": 40.366,
+      "endSeconds": 42.17
     },
     {
       "scene": "Connected vertical workflow",
-      "startSeconds": 63.253,
-      "endSeconds": 65.256
+      "startSeconds": 43.972,
+      "endSeconds": 45.976
     },
     {
       "scene": "Generated Argo YAML",
-      "startSeconds": 69.52,
-      "endSeconds": 72.526
+      "startSeconds": 49.799,
+      "endSeconds": 52.803
     },
     {
       "scene": "YAML import choice",
-      "startSeconds": 75.93,
-      "endSeconds": 77.735
+      "startSeconds": 54.564,
+      "endSeconds": 56.37
     },
     {
       "scene": "Imported diamond workflow",
-      "startSeconds": 81.016,
-      "endSeconds": 83.52
+      "startSeconds": 59.35,
+      "endSeconds": 61.854
     },
     {
       "scene": "Imported graph and generated YAML",
-      "startSeconds": 86.79,
-      "endSeconds": 90.297
+      "startSeconds": 64.766,
+      "endSeconds": 66.97
     },
     {
       "scene": "Parallel branches",
-      "startSeconds": 91.471,
-      "endSeconds": 93.878
+      "startSeconds": 67.956,
+      "endSeconds": 70.363
     },
     {
       "scene": "C finishes and D is blocked",
-      "startSeconds": 96.937,
-      "endSeconds": 101.917
+      "startSeconds": 72.718,
+      "endSeconds": 77.724
     }
   ],
   "exports": [
@@ -131,8 +142,8 @@
       "width": 1600,
       "height": 1000,
       "frameRate": 60,
-      "durationSeconds": 101.884,
-      "bytes": 12644264
+      "durationSeconds": 77.717,
+      "bytes": 10211272
     },
     {
       "file": "tiphys-showcase.mp4",
@@ -140,8 +151,8 @@
       "width": 1600,
       "height": 1000,
       "frameRate": 60,
-      "durationSeconds": 101.883333,
-      "bytes": 15250351
+      "durationSeconds": 77.716667,
+      "bytes": 11861831
     }
   ]
 }

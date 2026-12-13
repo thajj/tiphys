@@ -7,11 +7,11 @@ const officialExampleUrl = "https://github.com/argoproj/argo-workflows/blob/main
 type Point = { x: number; y: number };
 type CameraFrame = { videoSeconds: number; zoom: number; centerX: number; centerY: number; durationSeconds: number };
 test.use({
-  viewport: { width: 1600, height: 1000 },
+  viewport: { width: 1600, height: 904 },
   deviceScaleFactor: 1,
-  colorScheme: "dark",
+  colorScheme: "light",
   reducedMotion: "no-preference",
-  video: enabled ? { mode: "on", size: { width: 1600, height: 1000 } } : "off",
+  video: enabled ? { mode: "on", size: { width: 1600, height: 904 } } : "off",
 });
 
 // Presentation elements exist only in this recording. App behavior, data, and
@@ -24,32 +24,13 @@ async function installPresentation(page: Page) {
     overlay.setAttribute("popover", "manual");
     overlay.innerHTML = `
       <style>
-        /* Reserve presentation chrome so the captions never cover app controls. */
-        #root { display:block; height:calc(100% - 96px) !important; min-height:0 !important; }
-        #showcase-presentation { position:fixed; inset:0; width:100vw; height:100vh; margin:0; padding:0; border:0; background:transparent; z-index:2147483647; pointer-events:none; overflow:hidden; font-family:Inter,"Segoe UI",sans-serif; color:#f8fafc; }
-        #showcase-badge { margin-top:5px; font-size:11px; font-weight:500; letter-spacing:.015em; color:#a8b6c9; white-space:nowrap; }
-        #showcase-badge::before { content:""; display:inline-block; width:6px; height:6px; margin:0 8px 1px 0; border-radius:50%; background:#5ee6ed; }
-        #showcase-footer { position:absolute; inset:auto 0 0; height:96px; display:flex; align-items:center; gap:20px; padding:16px 34px; background:rgba(8,15,28,.98); border-top:1px solid rgba(94,230,237,.24); box-shadow:0 -16px 35px rgba(4,9,20,.12); }
-        #showcase-number { width:48px; height:48px; flex:none; display:grid; place-items:center; border:1px solid rgba(94,230,237,.5); border-radius:12px; color:#5ee6ed; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
-        #showcase-copy { flex:1; min-width:0; }
-        #showcase-title { font-size:28px; font-weight:650; line-height:1.2; letter-spacing:-.025em; }
-        #showcase-description { margin-top:5px; font-size:18px; color:#bac8db; line-height:1.35; }
-        #showcase-brand { text-align:right; padding-left:22px; border-left:1px solid #263348; }
-        #showcase-brand strong { font-size:19px; letter-spacing:-.03em; }
-        #showcase-progress { display:flex; justify-content:flex-end; gap:5px; margin-top:8px; }
-        #showcase-progress span { height:3px; width:18px; border-radius:4px; background:#263348; transition:background .3s; }
-        #showcase-progress span[data-active="true"] { background:#5ee6ed; }
         #showcase-cursor { position:absolute; left:0; top:0; width:22px; height:28px; opacity:0; transform:translate3d(1460px,780px,0); filter:drop-shadow(0 1px 3px rgba(0,0,0,.45)); transition:opacity .28s ease; will-change:transform; }
         #showcase-pointer { display:block; transform-origin:2px 2px; }
-        #showcase-pulse { position:absolute; width:34px; height:34px; margin:-17px; border:1.5px solid rgba(255,255,255,.8); border-radius:50%; opacity:0; }
+        #showcase-pulse { position:absolute; width:34px; height:34px; margin:-17px; border:1.5px solid rgba(37,99,235,.85); border-radius:50%; opacity:0; }
       </style>
-      <div id="showcase-cursor" data-x="1460" data-y="780"><svg id="showcase-pointer" viewBox="0 0 24 30" width="22" height="28"><path d="M2 2L3 24L9 18L13 27L17 25L13 16L22 16Z" fill="#fff" stroke="#172033" stroke-width="1.25" stroke-linejoin="round"/></svg></div>
+      <div id="showcase-cursor" data-x="1460" data-y="780"><svg id="showcase-pointer" viewBox="0 0 24 30" width="22" height="28"><path d="M2 2L3 24L9 18L13 27L17 25L13 16L22 16Z" fill="#172033" stroke="#fff" stroke-width="1.25" stroke-linejoin="round"/></svg></div>
       <div id="showcase-pulse"></div>
-      <div id="showcase-footer">
-        <div id="showcase-number">01</div>
-        <div id="showcase-copy"><div id="showcase-title"></div><div id="showcase-description"></div></div>
-        <div id="showcase-brand"><strong>Tiphys</strong><div id="showcase-badge">Sample services · Demo data</div><div id="showcase-progress">${Array.from({ length: 5 }, () => "<span></span>").join("")}</div></div>
-      </div>`;
+`;
     document.body.appendChild(overlay);
     overlay.showPopover();
     // Chromium recordings omit the OS pointer. This presentation-only pointer
@@ -81,7 +62,7 @@ async function installPresentation(page: Page) {
         style.backgroundColor = sourceStyle.backgroundColor;
         style.borderColor = sourceStyle.borderColor;
       });
-      Object.assign(dragGuide.style, { position: "absolute", left: "0", top: "0", width: cardStyle.width, opacity: ".95", border: "2px solid #5ee6ed", boxShadow: "0 10px 28px #0b122233", pointerEvents: "none", transform: `translate3d(${event.clientX + 16}px,${event.clientY + 16}px,0)` });
+      Object.assign(dragGuide.style, { position: "absolute", left: "0", top: "0", width: cardStyle.width, opacity: ".95", border: "2px solid #2563eb", boxShadow: "0 10px 28px #0b122233", pointerEvents: "none", transform: `translate3d(${event.clientX + 16}px,${event.clientY + 16}px,0)` });
       overlay.appendChild(dragGuide);
     }, true);
     document.addEventListener("dragover", event => {
@@ -101,8 +82,7 @@ async function installPresentation(page: Page) {
 }
 
 async function raisePresentation(page: Page) {
-  // Native modal dialogs enter the top layer. Keep recording-only captions and
-  // the pointer above their backdrop without changing the app's modal behavior.
+  // Native modal dialogs enter the top layer. Keep the recorded pointer above their backdrop without changing the app's modal behavior.
   await page.evaluate(() => {
     const overlay = document.getElementById("showcase-presentation")!;
     if (overlay.matches(":popover-open")) overlay.hidePopover();
@@ -112,7 +92,7 @@ async function raisePresentation(page: Page) {
 
 let pointer: Point = { x: 1460, y: 780 };
 
-async function movePointer(page: Page, point: Point, milliseconds = 650) {
+async function movePointer(page: Page, point: Point, milliseconds = 470) {
   const from = pointer;
   const steps = Math.max(12, Math.ceil(milliseconds / 25));
   for (let step = 1; step <= steps; step += 1) {
@@ -136,7 +116,7 @@ async function drag(page: Page, from: Point, to: Point) {
   await page.mouse.down();
   // Two small movements start Chromium's native HTML drag before the paced path.
   await movePointer(page, { x: from.x + 8, y: from.y + 4 }, 120);
-  await movePointer(page, to, 1200);
+  await movePointer(page, to, 850);
   await page.mouse.move(to.x, to.y); // Ensure a dragover at the final drop target.
   await page.waitForTimeout(120);
   await page.mouse.up();
@@ -153,7 +133,7 @@ test("records the feature showcase through the production gateway", async ({ pag
   let savedAuthoringDraft = false;
   let completed = false;
   const errors: string[] = [];
-  const chapters: Array<{ chapter: number; title: string; videoSeconds: number }> = [];
+  const chapters: Array<{ chapter: number; title: string; description: string; videoSeconds: number }> = [];
   const camera: CameraFrame[] = [];
   const readingHolds: Array<{ scene: string; startSeconds: number; endSeconds: number }> = [];
   let cameraState = { zoom: 1, centerX: appSize.width / 2, centerY: appSize.height / 2 };
@@ -213,19 +193,13 @@ test("records the feature showcase through the production gateway", async ({ pag
   const typeValue = async (target: Locator, value: string) => {
     await pointAt(target, true);
     await target.press("ControlOrMeta+A");
-    if (value) await target.pressSequentially(value, { delay: 65 });
+    if (value) await target.pressSequentially(value, { delay: 48 });
     else await target.press("Backspace");
     await target.press("Tab");
     await expect(target).toHaveValue(value);
   };
   const node = (label: string) => page.locator(".react-flow__node")
     .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
-  const closeInspector = async () => {
-    await pointAt(page.getByRole("button", { name: "Toggle inspector", exact: true }), true);
-    await expect(page.getByTestId("workflow-inspector-drawer")).toHaveAttribute("aria-hidden", "true");
-    await page.waitForTimeout(350);
-  };
-
   const canvas = page.getByRole("region", { name: "Workflow canvas" });
   const clearCanvasSelection = async () => {
     const point = await canvas.evaluate(element => {
@@ -281,14 +255,8 @@ test("records the feature showcase through the production gateway", async ({ pag
     if (await page.locator(".react-flow__edge").count()) await assertAttachedEdges();
   };
 
-  const chapter = async (number: number, title: string, description: string) => {
-    if (chapters.at(-1)?.chapter !== number) chapters.push({ chapter: number, title, videoSeconds: (Date.now() - recordingStarted) / 1000 });
-    await page.evaluate(({ number, title, description }) => {
-      document.getElementById("showcase-number")!.textContent = String(number).padStart(2, "0");
-      document.getElementById("showcase-title")!.textContent = title;
-      document.getElementById("showcase-description")!.textContent = description;
-      document.querySelectorAll("#showcase-progress span").forEach((segment, index) => segment.setAttribute("data-active", String(index < number)));
-    }, { number, title, description });
+  const chapter = (number: number, title: string, description: string) => {
+    chapters.push({ chapter: number, title, description, videoSeconds: (Date.now() - recordingStarted) / 1000 });
   };
 
   try {
@@ -306,19 +274,20 @@ test("records the feature showcase through the production gateway", async ({ pag
     await expect(page.getByRole("button", { name: "New workflow", exact: true })).toBeVisible();
     await expect(page.locator(".react-flow__node")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("button", { name: "Dark mode", exact: true })).toBeVisible();
     await installPresentation(page);
     const library = page.getByRole("button", { name: "Library", exact: true });
     if (!await page.locator("#sidebar-panel").isVisible()) await library.click();
     const card = (label: string) => page.getByRole("button", { name: `Add ${label} step`, exact: true });
     await expect(card("Container")).toBeVisible();
 
-    await chapter(1, "Drag components onto the canvas", "Start with an empty workflow. Add the steps you need from Library.");
+    chapter(1, "Configure a container", "Drag a container onto the canvas. Set its image to busybox:1.37.");
     await page.waitForTimeout(400);
     trimStartSeconds = (Date.now() - recordingStarted) / 1000;
     chapters[0].videoSeconds = trimStartSeconds;
     frame(1, 800, 452, 0);
     await readFor("Empty canvas and component library", 2000);
-    for (const [index, label] of ["Container", "HTTP Request", "Suspend"].entries()) {
+    const addStep = async (label: string, index: number) => {
       // Each drop and inspector resize refits the graph. Leave room for the
       // handles by placing the next step beside the current rightmost step.
       const point = await canvas.evaluate(element => {
@@ -331,15 +300,13 @@ test("records the feature showcase through the production gateway", async ({ pag
       });
       await drag(page, await center(card(label)), point);
       await expect(page.locator(".react-flow__node")).toHaveCount(index + 1);
-      await closeInspector();
-      await page.waitForTimeout(500);
-    }
-    await readFor("Three steps added from Library", 1800);
+      await expect(page.locator("#config-panel")).toBeVisible();
+      await page.waitForTimeout(450);
+    };
 
-    await chapter(2, "Configure each step", "Set a container image, an HTTP request, and a manual approval.");
-    await pointAt(node("Container"), true);
+    await addStep("Container", 0);
     await expect(stepName).toHaveValue("Container");
-    frame(1.55, 1250, 430);
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
     await typeValue(stepName, "prepare");
     await typeValue(page.getByRole("textbox", { name: "Image", exact: true }), "busybox:1.37");
@@ -347,11 +314,13 @@ test("records the feature showcase through the production gateway", async ({ pag
     await readFor("Container settings", 1800);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await pointAt(node("HTTP Req"), true);
+    // Keep disconnected nodes readable while adding and wiring each step.
+    const trace = page.getByRole("button", { name: "Trace dependencies" });
+    if (await trace.getAttribute("aria-pressed") === "true") await pointAt(trace, true);
+    chapter(2, "Check the API", "Keep the default GET method and enter the endpoint URL.");
+    await addStep("HTTP Request", 1);
     await expect(stepName).toHaveValue("HTTP Req");
-    frame(1.55, 1250, 430);
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
     await typeValue(stepName, "check-api");
     await typeValue(page.getByPlaceholder("https://api...", { exact: true }), "https://example.com");
@@ -359,11 +328,10 @@ test("records the feature showcase through the production gateway", async ({ pag
     await readFor("HTTP method and URL", 1800);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await pointAt(node("Pause"), true);
+    chapter(3, "Wait for approval", "Clear the timeout so the workflow waits for a person to resume it.");
+    await addStep("Suspend", 2);
     await expect(stepName).toHaveValue("Pause");
-    frame(1.55, 1250, 430);
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
     await typeValue(stepName, "approve");
     await typeValue(page.getByPlaceholder("60s", { exact: true }), "");
@@ -371,10 +339,7 @@ test("records the feature showcase through the production gateway", async ({ pag
     await readFor("Manual approval has no time limit", 1600);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await clearCanvasSelection();
-    await chapter(3, "Draw the dependencies", "Connect output dots to input dots, then arrange the workflow.");
+    chapter(4, "Connect the steps", "Run the API check after preparation. Wait for approval after the check.");
     for (const [index, [from, to]] of [["prepare", "check-api"], ["check-api", "approve"]].entries()) {
       await drag(page, await center(node(from).locator(".react-flow__handle.source")), await center(node(to).locator(".react-flow__handle.target")));
       await expect(page.locator(".react-flow__edge")).toHaveCount(index + 1);
@@ -387,24 +352,24 @@ test("records the feature showcase through the production gateway", async ({ pag
     await pointAt(page.getByRole("button", { name: "Toggle layout direction", exact: true }), true);
     await frameGraph();
     await readFor("Connected vertical workflow", 2000);
+    chapter(5, "Review the YAML", "Check the generated Argo manifest beside the workflow.");
     await pointAt(node("prepare"), true);
     await pointAt(page.getByRole("button", { name: "YAML", exact: true }), true);
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("busybox:1.37");
     await expect(page.getByText("0 errors", { exact: true })).toBeVisible();
     await frameGraph();
-    frame(1.55, 1250, 430);
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
     await readFor("Generated Argo YAML", 3000);
     frame();
     await page.waitForTimeout(900);
     await expect.poll(() => savedAuthoringDraft, { message: "The authored workflow was saved before importing YAML" }).toBe(true);
 
-    await chapter(4, "Import the Argo diamond example", "Paste dag-diamond.yaml into a new tab to keep the first draft.");
+    chapter(6, "Import a second workflow", "Paste dag-diamond.yaml into a new tab to keep the first draft.");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: localOrigin });
     await page.evaluate(source => navigator.clipboard.writeText(source), officialSource);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(officialSource);
     copiedOfficialSource = true;
-    await closeInspector();
     await clearCanvasSelection();
     await page.keyboard.press("ControlOrMeta+V");
     await expect(page.getByRole("dialog")).toContainText("pasted-workflow.yaml");
@@ -423,8 +388,8 @@ test("records the feature showcase through the production gateway", async ({ pag
     await expect(page.getByText("0 errors", { exact: true })).toBeVisible();
     await frameGraph();
     await page.screenshot({ path: testInfo.outputPath("imported-graph-yaml.png") });
-    await readFor("Imported graph and generated YAML", 3500);
-    await chapter(5, "Rehearse a failure", "Fail B and check whether C can finish. This simulation runs in the browser.");
+    await readFor("Imported graph and generated YAML", 2200);
+    chapter(7, "Rehearse a failure", "What happens to C and D if B fails? Test it in the browser.");
     frame();
     await pointAt(page.getByRole("tab", { name: "Rehearse" }), true);
     await readFor("Parallel branches", 2400);
@@ -432,6 +397,7 @@ test("records the feature showcase through the production gateway", async ({ pag
     await pointAt(page.getByRole("button", { name: "Fail step", exact: true }), true);
     await expect(page.getByRole("button", { name: "Inspect D", exact: true })).toHaveAttribute("data-state", "blocked");
     await expect(page.getByRole("button", { name: "Inspect C", exact: true })).toHaveAttribute("data-state", "succeeded");
+    chapter(8, "C finishes. D stays blocked.", "C runs independently of B. D needs both branches to succeed.");
     await readFor("C finishes and D is blocked", 5000);
     expect(errors).toEqual([]);
     trimEndSeconds = (Date.now() - recordingStarted) / 1000;
