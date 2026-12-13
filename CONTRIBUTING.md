@@ -66,9 +66,11 @@ Inspect every image for current Tiphys branding, legible text, unclipped control
 
 ### Live product walkthrough
 
-The showcase records real browser interaction with the compiled app. It starts with an empty canvas, drags components from Library, types task settings, draws connections, then pastes the official Argo diamond example into a new draft and rehearses a failure. Normal app animations stay enabled. Do not replace these actions with a sequence of screenshots.
+The showcase records real browser interaction with the compiled app. Keep the inspector open as you add and configure each step. Connect the steps, review the YAML, then paste the Argo diamond example into a new tab and rehearse a failure. Normal app animations stay enabled. Do not replace these actions with a sequence of screenshots.
 
-Install `ffmpeg` with `libvpx-vp9` and `libx264`, plus `ffprobe`, then run:
+The recorder captures the light editor at 1600 × 904. The renderer uses `npx` to run HyperFrames 0.10.40 and downloads GSAP 3.14.2 with a checksum check. HyperFrames renders the chapter captions and progress line in a separate 96 pixel strip. Edit the captions in `tests/e2e/showcase.spec.ts` and the animation in `scripts/showcase/captions.html`.
+
+Install `ffmpeg` with `libvpx-vp9` and `libx264`. Install `ffprobe` and run these commands.
 
 ```sh
 RUN_SHOWCASE=1 pnpm exec playwright test tests/e2e/showcase.spec.ts --workers=1

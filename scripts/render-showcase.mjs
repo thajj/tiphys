@@ -1,5 +1,6 @@
 // Export a real browser recording as full-size WebM, MP4, and a poster.
 // Requires ffmpeg with libvpx-vp9 and libx264, plus ffprobe on PATH.
+import { compose } from "./showcase/compose.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -9,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const [inputArgument, ...options] = process.argv.slice(2);
 if (!inputArgument || options.length % 2) {
-  throw new Error("Usage: node scripts/render-showcase.mjs INPUT_WEBM [--timing JSON] [--start SECONDS] [--end SECONDS] [--poster-seconds SECONDS] [--output DIRECTORY]");
+  throw new Error("Usage: node scripts/render-showcase.mjs INPUT_WEBM --timing JSON [--start SECONDS] [--end SECONDS] [--poster-seconds SECONDS] [--output DIRECTORY]");
 }
 const flags = new Map();
 for (let index = 0; index < options.length; index += 2) {
@@ -35,7 +36,8 @@ const source = probe(input);
 const sourceStream = source.streams[0];
 const sourceFps = frameRate(sourceStream?.avg_frame_rate) || frameRate(sourceStream?.r_frame_rate);
 const sourceDuration = Number(source.format.duration);
-const timing = flags.has("--timing") ? JSON.parse(await readFile(flags.get("--timing"), "utf8")) : {};
+if (!flags.has("--timing")) throw new Error("Pass --timing with the matching showcase-timing.json file");
+const timing = JSON.parse(await readFile(flags.get("--timing"), "utf8"));
 if (timing.completed === false) throw new Error("Refusing to export an incomplete showcase recording; rerun the capture until every assertion passes");
 const start = Number(flags.get("--start") ?? timing.startSeconds ?? 0);
 const requestedEnd = Number(flags.get("--end") ?? timing.endSeconds ?? sourceDuration);
@@ -45,8 +47,8 @@ if (![start, requestedEnd, sourceDuration, sourceFps].every(Number.isFinite) || 
 }
 const end = Math.min(requestedEnd, sourceDuration);
 const duration = end - start;
-if (sourceStream?.width !== 1600 || sourceStream?.height !== 1000) {
-  throw new Error("The showcase composition requires a 1600×1000 recording with a 96px caption footer");
+if (sourceStream?.width !== 1600 || sourceStream?.height !== 904) {
+  throw new Error("The showcase composition requires a 1600×904 recording without captions");
 }
 // Poster time is relative to the exported clip, not the untrimmed recording.
 const posterSeconds = Number(flags.get("--poster-seconds") ?? timing.posterSeconds ?? Math.min(3, duration / 2));
@@ -92,27 +94,24 @@ try {
   const mp4 = path.join(temporary, "tiphys-showcase.mp4");
   const poster = path.join(temporary, "tiphys-showcase-poster.png");
   const metadata = path.join(temporary, "tiphys-showcase.json");
-  const mask = path.join(temporary, "corners.png");
-  // Keep the source UI at its full output size. The subtle frame uses only 16px
-  // on each side; captions stay outside the app, never over its controls.
-  run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-    "color=white:s=1568x886,format=gray,geq=lum='if(lte(pow(max(12-X,0)+max(X-(W-13),0),2)+pow(max(12-Y,0)+max(Y-(H-13),0),2),144),255,0)'",
-    "-frames:v", "1", "-update", "1", mask]);
-  // The recorder's native frame rate is preserved in the QA metadata. The 60fps
-  // export smooths camera movement only; it does not invent intermediate UI frames.
+  const rail = path.join(temporary, "chapters.mp4");
+  await compose(temporary, timing, start, duration);
+  const hyperframes = ["--yes", "hyperframes@0.10.40"];
+  run("npx", [...hyperframes, "lint", temporary]);
+  run("npx", [...hyperframes, "check", temporary]);
+  run("npx", [...hyperframes, "render", temporary, "--fps", "30", "--quality", "high", "--output", rail]);
+
+  // Keep the app at full resolution. Oversample the camera movement to
+  // reduce rounding during zooms without scaling the caption track.
   const composition = [
-    `[0:v]setpts=PTS-STARTPTS,fps=${fps},split[app][captions]`,
-    `[app]crop=1600:904:0:0,scale=3200:1808:flags=lanczos,zoompan=z='${zoom}':x='max(0,min(iw-iw/zoom,(${centerX})*2-iw/zoom/2))':y='max(0,min(ih-ih/zoom,(${centerY})*2-ih/zoom/2))':d=1:s=1600x904:fps=${fps},scale=1568:886:flags=lanczos,format=rgb24[framed]`,
-    "[framed][1:v]alphamerge[rounded]",
-    `color=c=0x0b1222:s=1600x904:r=${fps}[background]`,
-    "[background][rounded]overlay=16:9:shortest=1[stage]",
-    "[captions]crop=1600:96:0:904[footer]",
+    `[0:v]setpts=PTS-STARTPTS,fps=${fps},scale=3200:1808:flags=lanczos,zoompan=z='${zoom}':x='max(0,min(iw-iw/zoom,(${centerX})*2-iw/zoom/2))':y='max(0,min(ih-ih/zoom,(${centerY})*2-ih/zoom/2))':d=1:s=1600x904:fps=${fps}[stage]`,
+    `[1:v]fps=${fps},tpad=stop_mode=clone:stop_duration=0.2[footer]`,
     "[stage][footer]vstack=inputs=2:shortest=1,split[webm][mp4]",
   ].join(";");
   // Encode both directly from the composed recording. Neither delivery format
   // is transcoded from the other, so the fallback adds no generation loss.
   run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(start), "-i", input,
-    "-loop", "1", "-framerate", String(fps), "-i", mask,
+    "-i", rail,
     "-filter_complex", composition,
     "-map", "[webm]", "-t", String(duration), "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "20",
     "-deadline", "good", "-cpu-used", "2", "-row-mt", "1", "-tile-columns", "2", "-g", "120",
@@ -172,6 +171,7 @@ try {
     capture, provenance,
     source: { sha256: hash.digest("hex"), width: sourceStream.width, height: sourceStream.height,
       frameRate: sourceFps, startSeconds: start, endSeconds: end },
+    captions: "HyperFrames 0.10.40 at 30 fps",
     motion: "UI motion comes from the browser recording at its native frame rate. Exported camera movement is evaluated at 60 fps.",
     durationSeconds: duration,
     primary: path.basename(webm), fallback: path.basename(mp4),
