@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { Button } from '@tiphys/ui-platform';
 import type { RehearsalPlan } from '@tiphys/workflow-domain';
-import { seconds, StateIcon, stateAt } from './RehearsalGraph';
+import { blockReason, seconds, StateIcon, stateAt } from './RehearsalGraph';
 
 type TimelineProps = {
   labels: Map<string, string>;
@@ -130,7 +130,7 @@ export function RunTimeline({
           const changed = blocked || before.start !== step.start || before.end !== step.end;
           const active = step.id === selectedId;
           const details = blocked
-            ? `Blocked by ${labels.get(step.blockedBy!)}`
+            ? blockReason(step, labels)
             : `${state}, ${seconds(step.duration)}${showPath && path.has(step.id) ? ', critical path' : ''}`;
           return (
             <button
