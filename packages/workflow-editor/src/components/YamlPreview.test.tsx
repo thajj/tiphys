@@ -67,4 +67,18 @@ describe("YamlPreview for imported workflows", () => {
     renderPreview({ onUndo, canUndo: false });
     expect(screen.queryByRole("button", { name: "Undo last change" })).toBeNull();
   });
+
+  it("returns to the blocked export on close or when another workflow opens", () => {
+    const preview = (documentId: string) => (
+      <PlatformThemeProvider><YamlPreview {...blocked()} documentId={documentId} onUndo={vi.fn()} canUndo /></PlatformThemeProvider>
+    );
+    const { rerender } = render(preview("first"));
+    fireEvent.click(screen.getByRole("button", { name: "Open imported YAML" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close YAML editor" }));
+    expect(screen.getByRole("button", { name: "Undo last change" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Open imported YAML" }));
+    rerender(preview("second"));
+    expect(screen.queryByRole("textbox", { name: "YAML source" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open imported YAML" })).toBeEnabled();
+  });
 });

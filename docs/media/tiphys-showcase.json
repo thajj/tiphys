@@ -5,7 +5,7 @@
     "kind": "continuous-browser-video",
     "nativeFrameRate": 25,
     "reducedMotion": "no-preference",
-    "actions": "Native mouse drag, paced typing, GitHub Copy raw file, and keyboard paste"
+    "actions": "Native mouse drag, paced typing, local Argo example, and keyboard paste"
   },
   "provenance": {
     "url": "https://github.com/argoproj/argo-workflows/blob/main/examples/dag-diamond.yaml",
@@ -13,115 +13,126 @@
     "copiedAndVerified": true
   },
   "source": {
-    "sha256": "bc675565b5bd357a4de232ec6bd310bb80cebf6b6d052d835dda32c921aabdc5",
+    "sha256": "9b5c21f0ec3d088e70e8c6bda7c3d9e1c8138e3b721fe9e0d1492d9a94c09f82",
     "width": 1600,
-    "height": 1000,
+    "height": 904,
     "frameRate": 25,
-    "startSeconds": 15.492,
-    "endSeconds": 134.454
+    "startSeconds": 0.615,
+    "endSeconds": 78.34
   },
+  "captions": "HyperFrames 0.10.40 at 30 fps",
   "motion": "UI motion comes from the browser recording at its native frame rate. Exported camera movement is evaluated at 60 fps.",
-  "durationSeconds": 118.962,
+  "durationSeconds": 77.72500000000001,
   "primary": "tiphys-showcase.webm",
   "fallback": "tiphys-showcase.mp4",
   "poster": {
     "file": "tiphys-showcase-poster.png",
-    "seconds": 117,
+    "seconds": 75.5,
     "width": 1600,
     "height": 1000
   },
   "chapters": [
     {
       "chapter": 1,
-      "title": "Drag components onto the canvas",
+      "title": "Configure a container",
       "seconds": 0
     },
     {
       "chapter": 2,
-      "title": "Configure each step",
-      "seconds": 18.686
+      "title": "Check the API",
+      "seconds": 12.703
     },
     {
       "chapter": 3,
-      "title": "Draw the dependencies",
-      "seconds": 48.425
+      "title": "Wait for approval",
+      "seconds": 22.593
     },
     {
       "chapter": 4,
-      "title": "Copy an official Argo example",
-      "seconds": 86.548
+      "title": "Connect the steps",
+      "seconds": 31.184
     },
     {
       "chapter": 5,
-      "title": "Paste and keep working",
-      "seconds": 93.967
+      "title": "Review the YAML",
+      "seconds": 45.976
+    },
+    {
+      "chapter": 6,
+      "title": "Import a second workflow",
+      "seconds": 53.709
+    },
+    {
+      "chapter": 7,
+      "title": "Rehearse a failure",
+      "seconds": 66.97
+    },
+    {
+      "chapter": 8,
+      "title": "C finishes. D stays blocked.",
+      "seconds": 72.718
     }
   ],
   "readingHolds": [
     {
       "scene": "Empty canvas and component library",
       "startSeconds": 0.001,
-      "endSeconds": 2.006
-    },
-    {
-      "scene": "Three steps added from Library",
-      "startSeconds": 16.878,
-      "endSeconds": 18.686
+      "endSeconds": 2.004
     },
     {
       "scene": "Container settings",
-      "startSeconds": 24.305,
-      "endSeconds": 26.112
+      "startSeconds": 9.117,
+      "endSeconds": 10.921
     },
     {
       "scene": "HTTP method and URL",
-      "startSeconds": 34.663,
-      "endSeconds": 36.47
+      "startSeconds": 19.887,
+      "endSeconds": 21.69
     },
     {
       "scene": "Manual approval has no time limit",
-      "startSeconds": 43.584,
-      "endSeconds": 45.189
+      "startSeconds": 28.678,
+      "endSeconds": 30.281
     },
     {
       "scene": "Connected horizontal workflow",
-      "startSeconds": 62.982,
-      "endSeconds": 64.785
+      "startSeconds": 40.366,
+      "endSeconds": 42.17
     },
     {
       "scene": "Connected vertical workflow",
-      "startSeconds": 72.892,
-      "endSeconds": 74.894
+      "startSeconds": 43.972,
+      "endSeconds": 45.976
     },
     {
       "scene": "Generated Argo YAML",
-      "startSeconds": 82.641,
-      "endSeconds": 85.643
-    },
-    {
-      "scene": "Official Argo source",
-      "startSeconds": 88.78,
-      "endSeconds": 90.84
-    },
-    {
-      "scene": "Official YAML copied",
-      "startSeconds": 92.5,
-      "endSeconds": 93.722
+      "startSeconds": 49.799,
+      "endSeconds": 52.803
     },
     {
       "scene": "YAML import choice",
-      "startSeconds": 94.897,
-      "endSeconds": 96.699
+      "startSeconds": 54.564,
+      "endSeconds": 56.37
     },
     {
       "scene": "Imported diamond workflow",
-      "startSeconds": 106.136,
-      "endSeconds": 108.639
+      "startSeconds": 59.35,
+      "endSeconds": 61.854
     },
     {
       "scene": "Imported graph and generated YAML",
-      "startSeconds": 115.459,
-      "endSeconds": 118.961
+      "startSeconds": 64.766,
+      "endSeconds": 66.97
+    },
+    {
+      "scene": "Parallel branches",
+      "startSeconds": 67.956,
+      "endSeconds": 70.363
+    },
+    {
+      "scene": "C finishes and D is blocked",
+      "startSeconds": 72.718,
+      "endSeconds": 77.724
     }
   ],
   "exports": [
@@ -131,8 +142,8 @@
       "width": 1600,
       "height": 1000,
       "frameRate": 60,
-      "durationSeconds": 118.967,
-      "bytes": 15664546
+      "durationSeconds": 77.717,
+      "bytes": 10211272
     },
     {
       "file": "tiphys-showcase.mp4",
@@ -140,8 +151,8 @@
       "width": 1600,
       "height": 1000,
       "frameRate": 60,
-      "durationSeconds": 118.966667,
-      "bytes": 21743239
+      "durationSeconds": 77.716667,
+      "bytes": 11861831
     }
   ]
 }

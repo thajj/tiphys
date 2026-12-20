@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   defaultBrowserNotificationPreferences,
   readBrowserNotificationPreferences,
@@ -25,7 +25,26 @@ describe("notificationPreferences", () => {
     vi.restoreAllMocks();
     localStorage.clear();
     MockNotification.instances = [];
+    MockNotification.permission = "granted";
     vi.stubGlobal("Notification", MockNotification);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("repeats test alerts without sending alerts when muted or denied", () => {
+    const preferences = { muteAll: false, categories: { workflowSucceeded: false, workflowFailed: false } };
+    const sendTest = () => sendBrowserNotification(preferences, "test", {
+      title: "Test", body: "Test notification", tag: "profile:test",
+    });
+    expect(sendTest()).toBe(true);
+    MockNotification.instances[0].onshow?.();
+    expect(sendTest()).toBe(true);
+    preferences.muteAll = true;
+    expect(sendTest()).toBe(false);
+    preferences.muteAll = false;
+    MockNotification.permission = "denied";
+    expect(sendTest()).toBe(false);
+    expect(MockNotification.instances).toHaveLength(2);
   });
 
   it("persists browser notification preferences in local storage", () => {

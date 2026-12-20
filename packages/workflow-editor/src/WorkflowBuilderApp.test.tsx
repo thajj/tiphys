@@ -21,6 +21,7 @@ import {
   type WorkflowsApiClient,
 } from "./platform/runtime";
 import { WorkflowBuilderApp, WorkflowBuilderPreviewApp } from "./WorkflowBuilderApp";
+import { draftMirrorStorage } from "./platform/storage";
 import { createStarterWorkflow } from "./workflows/starterWorkflow";
 
 function createShell(overrides: Partial<WorkflowBuilderProps> = {}): WorkflowBuilderProps {
@@ -143,12 +144,98 @@ function initializeTestRuntime(
 }
 
 describe("WorkflowBuilder shell alignment", () => {
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
     try {
       localStorage.clear();
     } catch { /* localStorage may be mocked to throw in storage-blocked tests */ }
+  });
+
+  it("recovers a draft reloaded during the autosave delay and saves the recovered change", async () => {
+    const shell = createShell();
+    const server = { sessions: sampleSessions, activeSessionId: sampleSessions[0].id, savedAt: 100 };
+    const saveDraft = vi.fn<DraftsApiClient["saveDraft"]>(async (_workspace, _project, draft) => draft);
+    initializeTestRuntime(shell, {}, { loadDraft: async () => structuredClone(server), saveDraft });
+    const editor = <PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>;
+    const first = render(editor);
+    fireEvent.click(await screen.findByText("Extract Data"));
+    const name = await screen.findByDisplayValue("Extract Data");
+    vi.useFakeTimers();
+    fireEvent.change(name, { target: { value: "Pending edit" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(599); });
+    first.unmount();
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    await act(async () => { render(editor); });
+    expect(screen.getByText("Pending edit")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(saveDraft).toHaveBeenCalledOnce();
+    const saved = saveDraft.mock.calls[0][2];
+    expect(saved.sessions[0].nodes[0].data.label).toBe("Pending edit");
+    expect(draftMirrorStorage.load().baseSavedAt).toBe(saved.savedAt);
+  });
+
+  it("keeps the last server baseline when the client falls back to an unacknowledged browser backup", async () => {
+    const shell = createShell();
+    const backup = { sessions: structuredClone(sampleSessions), activeSessionId: sampleSessions[0].id, savedAt: 300 };
+    backup.sessions[0].nodes[0].data.label = "Offline edit";
+    initializeTestRuntime(shell, {}, { loadDraft: async () => structuredClone(backup) });
+    draftMirrorStorage.save(backup, 100);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Offline edit");
+    expect(draftMirrorStorage.load().baseSavedAt).toBe(100);
+  });
+
+  it("restores the previous browser mirror when loading the saved draft fails", async () => {
+    const shell = createShell();
+    initializeTestRuntime(shell, {}, { loadDraft: async () => { throw new Error("Offline"); } });
+    const scope = shell.workspaceId + ":" + shell.projectId;
+    localStorage.setItem("flowgo-sessions-v2:" + scope, JSON.stringify(sampleSessions));
+    localStorage.setItem("flowgo-active-id-v2:" + scope, sampleSessions[0].id);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    expect(await screen.findByText("Extract Data")).toBeTruthy();
+    expect(draftMirrorStorage.load().savedAt).toBeGreaterThan(0);
+  });
+
+  it.each(["Open local copies", "Cancel"])("waits before saving conflicting changes when choosing %s", async choice => {
+    const shell = createShell();
+    const server = { sessions: [sampleSessions[0]], activeSessionId: sampleSessions[0].id, savedAt: 200 };
+    const local = structuredClone(server);
+    local.sessions[0].nodes[0].data.label = "Local edit";
+    local.savedAt = 300;
+    const saveDraft = vi.fn<DraftsApiClient["saveDraft"]>(async (_workspace, _project, draft) => draft);
+    initializeTestRuntime(shell, {}, { loadDraft: async () => server, saveDraft });
+    draftMirrorStorage.save(local, 100);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    const button = await screen.findByRole("button", { name: choice });
+    vi.useFakeTimers();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(draftMirrorStorage.load().savedAt).toBe(300);
+
+    fireEvent.click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    const restored = draftMirrorStorage.load();
+    if (choice === "Cancel") {
+      expect(saveDraft).not.toHaveBeenCalled();
+      expect(restored.sessions).toEqual(server.sessions);
+      fireEvent.click(screen.getByTitle("Duplicate"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(saveDraft).toHaveBeenCalledOnce();
+    } else {
+      expect(saveDraft).toHaveBeenCalledOnce();
+      expect(restored.sessions.map(session => session.nodes[0].data.label)).toEqual(["Extract Data", "Local edit"]);
+      expect(restored.sessions[0].id).not.toBe(restored.sessions[1].id);
+      expect(restored.activeSessionId).toBe(restored.sessions[1].id);
+    }
   });
 
   it("orders slow autosaves and only marks the latest edit as saved", async () => {
@@ -173,6 +260,8 @@ describe("WorkflowBuilder shell alignment", () => {
     expect(onDirtyStateChange).not.toHaveBeenCalledWith(false);
     expect(saveDraft).toHaveBeenCalledTimes(2);
     expect(saveDraft.mock.calls[1][2].sessions[0].nodes[0].data.label).toBe("Latest edit");
+    expect(draftMirrorStorage.load().baseSavedAt).toBe(saveDraft.mock.calls[0][2].savedAt);
+    expect(draftMirrorStorage.load().savedAt).toBe(saveDraft.mock.calls[1][2].savedAt);
     await act(async () => completions[1]());
     expect(onDirtyStateChange).toHaveBeenLastCalledWith(false);
   });
@@ -208,10 +297,26 @@ describe("WorkflowBuilder shell alignment", () => {
     fireEvent.click(screen.getByTitle(action));
 
     if (action === "Duplicate") {
-      expect(await screen.findByText("Updated extraction")).toBeTruthy();
+      expect(await screen.findByText("Updated extraction", { selector: ".react-flow__node h3" })).toBeTruthy();
     }
     fireEvent.click(screen.getByRole("tab", { name: "Training Pipeline" }));
-    expect(await screen.findByText("Updated extraction")).toBeTruthy();
+    expect(await screen.findByText("Updated extraction", { selector: ".react-flow__node h3" })).toBeTruthy();
+  });
+
+  it("labels the development fallback without sending a cluster submission event", async () => {
+    const emit = vi.fn();
+    const shell = createShell({ eventBus: { emit } });
+    initializeTestRuntime(shell, {
+      async submitWorkflow(_namespace, workflow) {
+        return { ...workflow, status: { phase: "Running", simulated: true } };
+      },
+    });
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(await screen.findByText("Preview only")).toBeTruthy();
+    expect(screen.getByRole("log").textContent).toContain("No cluster run was confirmed.");
+    expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: "workflow.submitted" }));
   });
 
   it("submits directly to Argo without reporting a simulated success", async () => {
@@ -221,7 +326,8 @@ describe("WorkflowBuilder shell alignment", () => {
     initializeTestRuntime(shell, { submitWorkflow });
     render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
     await waitFor(() => expect(submitWorkflow).toHaveBeenCalledOnce());
     expect(simulate).not.toHaveBeenCalled();
@@ -305,8 +411,6 @@ spec:
       },
     };
     // jsdom does not implement modal dialogs.
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
     const shell = createShell();
     const submitWorkflow = vi.fn(async (_namespace, workflow) => ({ ...workflow, metadata: { ...workflow.metadata, name: "shared-etl-1" } }));
     const emptySession: WorkflowSession = { id: "empty", name: "empty", nodes: [], edges: [], metadata: { name: "empty", namespace: "ml-platform" }, spec: { entrypoint: "main", templates: [] }, updatedAt: Date.now() };
@@ -316,11 +420,16 @@ spec:
     const { container } = render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
     if (mode === "replace current") await screen.findByText("Extract Data");
     else await screen.findByRole("tab", { name: "empty" });
-    await waitFor(() => expect(container.querySelector(".react-flow__viewport")).toBeTruthy());
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    const canvas = await screen.findByRole("region", { name: "Workflow canvas" });
+    if (mode === "empty canvas") {
+      await screen.findByRole("heading", { name: "Start a workflow" });
+      expect(container.querySelector(".react-flow")).toBeNull();
+    } else {
+      await waitFor(() => expect(container.querySelector(".react-flow__viewport")).toBeTruthy());
+    }
 
     const payload = JSON.stringify({ name: "shared-etl", namespace: "ml-platform", rawTemplate });
-    fireEvent.drop(container.querySelector(".react-flow")!, {
+    fireEvent.drop(canvas, {
       clientX: 200, clientY: 200,
       dataTransfer: { files: [], getData: (key: string) => key === "application/reactflow" ? "workflow-template" : key === "application/payload" ? payload : "" },
     });
@@ -335,9 +444,28 @@ spec:
     expect(manifest.spec).toEqual(rawTemplate.spec);
   });
 
+  it("keeps an early paste pending until the saved draft has loaded", async () => {
+    const shell = createShell();
+    let finish!: () => void;
+    const loading = new Promise<void>(resolve => { finish = resolve; });
+    initializeTestRuntime(shell, {}, {
+      loadDraft: async () => {
+        await loading;
+        return { sessions: sampleSessions, activeSessionId: sampleSessions[0].id, savedAt: Date.now() };
+      },
+    });
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    const imported = "apiVersion: argoproj.io/v1alpha1\nkind: Workflow\nmetadata: { name: early }\nspec:\n  entrypoint: early-step\n  templates:\n    - name: early-step\n      container: { image: busybox }\n";
+    fireEvent.paste(window, { clipboardData: { getData: () => imported } });
+    expect(screen.queryByRole("button", { name: /Replace Current/ })).toBeNull();
+    finish();
+    expect(await screen.findByText("Extract Data")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Replace Current/ }));
+    expect(await screen.findByText("early-step")).toBeTruthy();
+    expect(screen.queryByText("Extract Data")).toBeNull();
+  });
+
   it("starts a fresh undo history when an import replaces the workflow", async () => {
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
     const shell = createShell();
     initializeTestRuntime(shell);
     render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
@@ -353,17 +481,96 @@ spec:
     expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("resynchronizes the selected node form after undo restores its data", async () => {
+  it("groups typing by field and restores edits separately from layout across tab switches", async () => {
     const shell = createShell();
     initializeTestRuntime(shell);
     render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
-    fireEvent.click(await screen.findByText("Extract Data"));
-    fireEvent.change(await screen.findByDisplayValue("python:3.11"), { target: { value: "python:3.12" } });
+    fireEvent.click(await screen.findByText("Extract Data", { selector: ".react-flow__node h3" }));
+    const image = await screen.findByDisplayValue("python:3.11");
+    image.focus();
+    fireEvent.change(image, { target: { value: "python:3." } });
+    fireEvent.change(image, { target: { value: "python:3.12" } });
+    image.blur();
     fireEvent.click(screen.getByRole("button", { name: "Auto-arrange layout" }));
     fireEvent.change(screen.getByDisplayValue("python:3.12"), { target: { value: "python:3.13" } });
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    fireEvent.click(undo);
+    expect(await screen.findByDisplayValue("python:3.12")).toBeTruthy();
+    fireEvent.click(undo);
+    expect(await screen.findByDisplayValue("python:3.12")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "ETL Pipeline" }));
+    expect(undo).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "Training Pipeline" }));
+    fireEvent.click(screen.getByText("Extract Data", { selector: ".react-flow__node h3" }));
+    fireEvent.click(undo);
     expect(await screen.findByDisplayValue("python:3.11")).toBeTruthy();
-    expect(screen.queryByDisplayValue("python:3.13")).toBeNull();
+    expect(undo).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(await screen.findByDisplayValue("python:3.12")).toBeTruthy();
+  });
+
+  it("deletes the step chosen in rehearsal and restores it and its connections in one undo", async () => {
+    const shell = createShell();
+    initializeTestRuntime(shell);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    const first = (await screen.findByText("Extract Data", { selector: ".react-flow__node h3" })).closest(".react-flow__node")!;
+    fireEvent.keyDown(first, { key: "Enter" });
+    fireEvent.keyUp(first, { key: "Enter" });
+    expect(first).toHaveClass("selected");
+    fireEvent.click(screen.getByRole("tab", { name: "Rehearse" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect Train Model" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open step in editor" }));
+    const current = await screen.findByDisplayValue("Train Model");
+    expect(first).not.toHaveClass("selected");
+    expect(screen.getByText("Train Model", { selector: ".react-flow__node h3" }).closest(".react-flow__node")).toHaveClass("selected");
+    fireEvent.change(current, { target: { value: "Produce model" } });
+    fireEvent.keyDown(document.body, { key: "Delete", code: "Delete" });
+    fireEvent.keyUp(document.body, { key: "Delete", code: "Delete" });
+    const graph = (): WorkflowSession => draftMirrorStorage.load().sessions[0];
+    expect(graph().nodes.map(node => node.data.label)).toEqual(["Extract Data"]);
+    expect(graph().edges).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(graph().nodes[1].data.label).toBe("Produce model");
+    expect(graph().edges).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(graph().nodes).toHaveLength(1);
+    expect(graph().edges).toHaveLength(0);
+  });
+
+  it("keeps dependency highlighting out of the draft and recomputes it after changes", async () => {
+    const shell = createShell();
+    const starter = createStarterWorkflow(shell.namespaceScope)!;
+    const session = { ...sampleSessions[0], ...starter };
+    initializeTestRuntime(shell, {}, {
+      loadDraft: async () => ({ sessions: [session], activeSessionId: session.id, savedAt: Date.now() }),
+    });
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    fireEvent.click(await screen.findByText("validate", { selector: ".react-flow__node h3" }));
+    const sibling = screen.getByText("transform", { selector: ".react-flow__node h3" }).closest(".react-flow__node")!;
+    expect(sibling).toHaveStyle({ opacity: "0.35" });
+    expect(draftMirrorStorage.load().sessions[0].nodes[2].style).toBeUndefined();
+    const trace = screen.getByRole("button", { name: "Trace dependencies" });
+    fireEvent.click(trace);
+    expect(sibling).toHaveStyle({ opacity: "1" });
+    fireEvent.click(trace);
+    expect(sibling).toHaveStyle({ opacity: "0.35" });
+  });
+
+  it("retains the imported namespace and labels when renaming a replaced workflow tab", async () => {
+    const shell = createShell();
+    initializeTestRuntime(shell);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    const imported = "apiVersion: argoproj.io/v1alpha1\nkind: Workflow\nmetadata: { name: imported, namespace: custom, labels: { project: beta } }\nspec:\n  entrypoint: build\n  templates:\n    - name: build\n      container: { image: busybox }\n";
+    fireEvent.paste(window, { clipboardData: { getData: () => imported } });
+    fireEvent.click(await screen.findByRole("button", { name: /Replace Current/ }));
+    fireEvent.doubleClick(await screen.findByRole("tab", { name: "imported" }));
+    const name = screen.getByDisplayValue("imported");
+    fireEvent.change(name, { target: { value: "renamed" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(draftMirrorStorage.load().sessions[0].metadata).toMatchObject({
+      name: "renamed", namespace: "custom", labels: { project: "beta" },
+    });
   });
 
   it("loads a server draft when browser storage access is blocked", async () => {
@@ -388,7 +595,7 @@ spec:
     fireEvent.click(screen.getByRole("button", { name: "Apply AI instruction" }));
 
     fireEvent.click(screen.getByTitle("Duplicate"));
-    fireEvent.click(await screen.findByText("Extract Data"));
+    fireEvent.click(await screen.findByText("Extract Data", { selector: ".react-flow__node h3" }));
     await act(async () => complete({ ...sampleSessions[0].nodes[0].data, label: "AI from original workflow" }));
     expect(screen.getByDisplayValue("Extract Data")).toBeTruthy();
     expect(screen.queryByText("AI from original workflow")).toBeNull();
@@ -400,7 +607,8 @@ spec:
     initializeTestRuntime(shell, { async submitWorkflow() { throw new Error("Argo denied the workflow service account"); } });
     render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
     expect(await screen.findByText(/Argo denied the workflow service account/)).toBeTruthy();
     expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
@@ -413,11 +621,89 @@ spec:
     initializeTestRuntime(shell, { submitWorkflow });
     render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Dry run" }));
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
 
     expect((await screen.findAllByText("Dry Run Succeeded")).length).toBeGreaterThan(0);
     expect(simulate).toHaveBeenCalledTimes(sampleSessions[0].nodes.length);
     expect(submitWorkflow).not.toHaveBeenCalled();
+  });
+
+  it("keeps simulated phases out of duplicate drafts and clears the previous tab's output", async () => {
+    const shell = createShell();
+    const saveDraft = vi.fn<DraftsApiClient["saveDraft"]>(async (_workspace, _project, draft) => draft);
+    initializeTestRuntime(shell, {}, { saveDraft });
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+    expect(screen.getByText("Simulating")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(screen.getAllByText("Simulated")).toHaveLength(2);
+    fireEvent.click(screen.getByTitle("Duplicate"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+
+    expect(screen.queryByText("Simulated")).toBeNull();
+    expect(screen.queryByText(/Workflow simulation completed/)).toBeNull();
+    expect(screen.getByText("Ready")).toBeTruthy();
+    const saved = saveDraft.mock.calls.at(-1)![2];
+    const phases = saved.sessions.flatMap(session => session.nodes.map(node => node.data.status));
+    expect(phases).toEqual(["Pending", "Pending", "Pending", "Pending"]);
+  });
+
+  it("stops the original dry run when switching to a duplicate with the same step IDs", async () => {
+    const shell = createShell();
+    initializeTestRuntime(shell);
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+    fireEvent.click(screen.getByTitle("Duplicate"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+
+    expect(screen.getByText("Ready")).toBeTruthy();
+    expect(screen.queryByText("Simulated")).toBeNull();
+    expect(screen.queryByText(/Local dry run/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Dry run" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("reports an accepted submission to the host without changing a replacement workflow", async () => {
+    const shell = createShell();
+    let complete!: (value: Workflow) => void;
+    initializeTestRuntime(shell, { submitWorkflow: () => new Promise(resolve => { complete = resolve; }) });
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const yaml = "kind: Workflow\nmetadata: { name: replacement }\nspec:\n  entrypoint: next\n  templates:\n    - name: next\n      container: { image: busybox }\n";
+    fireEvent.paste(window, { clipboardData: { getData: () => yaml } });
+    fireEvent.click(await screen.findByRole("button", { name: /Replace Current/ }));
+    await screen.findByRole("heading", { name: "replacement" });
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+    await act(async () => complete(sampleWorkflowRuns[0]));
+
+    expect(shell.eventBus.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: "workflow.submitted", workflowName: sampleWorkflowRuns[0].metadata.name,
+    }));
+    expect(screen.queryByText("Submitted")).toBeNull();
+    expect(screen.getByText("Simulating")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Run" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("checks the graph before fetching a revision for a template update", async () => {
+    const shell = createShell();
+    const draft = { ...sampleSessions[0], edges: [] };
+    initializeTestRuntime(shell, {}, {
+      loadDraft: async () => ({ sessions: [draft], activeSessionId: draft.id, savedAt: Date.now() }),
+    });
+    const templates = getWorkflowRuntime().clients.workflowTemplates;
+    templates.get = vi.fn();
+    templates.update = vi.fn();
+    render(<PlatformThemeProvider><WorkflowBuilderApp shell={shell} /></PlatformThemeProvider>);
+    await screen.findByText("Extract Data");
+    fireEvent.click(screen.getByRole("button", { name: "Update template" }));
+    expect(screen.getByText(/multiple steps but no connections/)).toBeTruthy();
+    expect(templates.get).not.toHaveBeenCalled();
+    expect(templates.update).not.toHaveBeenCalled();
   });
 
   it("loads the current Argo revision before replacing a template from a pipeline", async () => {
@@ -431,7 +717,8 @@ spec:
     const update = vi.fn(async (_namespace, _name, template) => template);
     runtime.clients.workflowTemplates.update = update;
     render(<PlatformThemeProvider><WorkflowBuilderPreviewApp shell={shell} /></PlatformThemeProvider>);
-    fireEvent.click(await screen.findByRole("button", { name: "Update template" }));
+    await screen.findByText("Extract Data", { selector: ".react-flow__node h3" });
+    fireEvent.click(screen.getByRole("button", { name: "Update template" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(shell.namespaceScope, expect.any(String), expect.objectContaining({ metadata: expect.objectContaining({ resourceVersion: "current-revision" }) })));
   });
   beforeEach(() => {
@@ -529,7 +816,7 @@ spec:
     expect(await screen.findByText("Extract Data")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /^Executions$/i }));
-    expect(await screen.findByText(/execution logs|no log|logs/i)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "No execution logs yet" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /^Editor$/i }));
     expect(await screen.findByText("Extract Data")).toBeTruthy();
@@ -619,6 +906,12 @@ spec:
     fireEvent.click(await screen.findByText("Extract Data"));
     const editWithAi = screen.getByRole("button", { name: "Edit with AI" }) as HTMLButtonElement;
     expect(editWithAi.disabled).toBe(true);
+    expect(screen.getByDisplayValue("python:3.11")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete step" })).toBeDisabled();
+    const logic = screen.getByRole("tab", { name: "Logic" });
+    fireEvent.click(logic);
+    expect(logic).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByPlaceholderText("{{steps.prev-step.outputs.result}} == true")).toBeDisabled();
     expect(screen.getAllByText("AI disabled").length).toBeGreaterThanOrEqual(2);
   });
 
@@ -658,10 +951,11 @@ spec:
 
     expect(await screen.findByText("Training Pipeline")).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "Library" }));
     fireEvent.click(screen.getByTitle("Templates"));
 
     await waitFor(() => {
-      expect(screen.getByText("Templates Unavailable")).toBeTruthy();
+      expect(screen.getByText("Templates unavailable")).toBeTruthy();
       expect(screen.getByText("token not valid")).toBeTruthy();
     });
   });

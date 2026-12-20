@@ -7,11 +7,11 @@ const officialExampleUrl = "https://github.com/argoproj/argo-workflows/blob/main
 type Point = { x: number; y: number };
 type CameraFrame = { videoSeconds: number; zoom: number; centerX: number; centerY: number; durationSeconds: number };
 test.use({
-  viewport: { width: 1600, height: 1000 },
+  viewport: { width: 1600, height: 904 },
   deviceScaleFactor: 1,
-  colorScheme: "dark",
+  colorScheme: "light",
   reducedMotion: "no-preference",
-  video: enabled ? { mode: "on", size: { width: 1600, height: 1000 } } : "off",
+  video: enabled ? { mode: "on", size: { width: 1600, height: 904 } } : "off",
 });
 
 // Presentation elements exist only in this recording. App behavior, data, and
@@ -24,32 +24,13 @@ async function installPresentation(page: Page) {
     overlay.setAttribute("popover", "manual");
     overlay.innerHTML = `
       <style>
-        /* Reserve presentation chrome so the captions never cover app controls. */
-        #root { height:calc(100% - 96px) !important; min-height:0 !important; }
-        #showcase-presentation { position:fixed; inset:0; width:100vw; height:100vh; margin:0; padding:0; border:0; background:transparent; z-index:2147483647; pointer-events:none; overflow:hidden; font-family:Inter,"Segoe UI",sans-serif; color:#f8fafc; }
-        #showcase-badge { margin-top:5px; font-size:11px; font-weight:500; letter-spacing:.015em; color:#a8b6c9; white-space:nowrap; }
-        #showcase-badge::before { content:""; display:inline-block; width:6px; height:6px; margin:0 8px 1px 0; border-radius:50%; background:#5ee6ed; }
-        #showcase-footer { position:absolute; inset:auto 0 0; height:96px; display:flex; align-items:center; gap:20px; padding:16px 34px; background:rgba(8,15,28,.98); border-top:1px solid rgba(94,230,237,.24); box-shadow:0 -16px 35px rgba(4,9,20,.12); }
-        #showcase-number { width:48px; height:48px; flex:none; display:grid; place-items:center; border:1px solid rgba(94,230,237,.5); border-radius:12px; color:#5ee6ed; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
-        #showcase-copy { flex:1; min-width:0; }
-        #showcase-title { font-size:28px; font-weight:650; line-height:1.2; letter-spacing:-.025em; }
-        #showcase-description { margin-top:5px; font-size:18px; color:#bac8db; line-height:1.35; }
-        #showcase-brand { text-align:right; padding-left:22px; border-left:1px solid #263348; }
-        #showcase-brand strong { font-size:19px; letter-spacing:-.03em; }
-        #showcase-progress { display:flex; justify-content:flex-end; gap:5px; margin-top:8px; }
-        #showcase-progress span { height:3px; width:18px; border-radius:4px; background:#263348; transition:background .3s; }
-        #showcase-progress span[data-active="true"] { background:#5ee6ed; }
         #showcase-cursor { position:absolute; left:0; top:0; width:22px; height:28px; opacity:0; transform:translate3d(1460px,780px,0); filter:drop-shadow(0 1px 3px rgba(0,0,0,.45)); transition:opacity .28s ease; will-change:transform; }
         #showcase-pointer { display:block; transform-origin:2px 2px; }
-        #showcase-pulse { position:absolute; width:34px; height:34px; margin:-17px; border:1.5px solid rgba(255,255,255,.8); border-radius:50%; opacity:0; }
+        #showcase-pulse { position:absolute; width:34px; height:34px; margin:-17px; border:1.5px solid rgba(37,99,235,.85); border-radius:50%; opacity:0; }
       </style>
-      <div id="showcase-cursor" data-x="1460" data-y="780"><svg id="showcase-pointer" viewBox="0 0 24 30" width="22" height="28"><path d="M2 2L3 24L9 18L13 27L17 25L13 16L22 16Z" fill="#fff" stroke="#172033" stroke-width="1.25" stroke-linejoin="round"/></svg></div>
+      <div id="showcase-cursor" data-x="1460" data-y="780"><svg id="showcase-pointer" viewBox="0 0 24 30" width="22" height="28"><path d="M2 2L3 24L9 18L13 27L17 25L13 16L22 16Z" fill="#172033" stroke="#fff" stroke-width="1.25" stroke-linejoin="round"/></svg></div>
       <div id="showcase-pulse"></div>
-      <div id="showcase-footer">
-        <div id="showcase-number">01</div>
-        <div id="showcase-copy"><div id="showcase-title"></div><div id="showcase-description"></div></div>
-        <div id="showcase-brand"><strong>Tiphys</strong><div id="showcase-badge">Sample services · Demo data</div><div id="showcase-progress">${Array.from({ length: 5 }, () => "<span></span>").join("")}</div></div>
-      </div>`;
+`;
     document.body.appendChild(overlay);
     overlay.showPopover();
     // Chromium recordings omit the OS pointer. This presentation-only pointer
@@ -81,7 +62,7 @@ async function installPresentation(page: Page) {
         style.backgroundColor = sourceStyle.backgroundColor;
         style.borderColor = sourceStyle.borderColor;
       });
-      Object.assign(dragGuide.style, { position: "absolute", left: "0", top: "0", width: "196px", opacity: ".95", border: "2px solid #5ee6ed", boxShadow: "0 10px 28px #0b122233", pointerEvents: "none", transform: `translate3d(${event.clientX + 16}px,${event.clientY + 16}px,0)` });
+      Object.assign(dragGuide.style, { position: "absolute", left: "0", top: "0", width: cardStyle.width, opacity: ".95", border: "2px solid #2563eb", boxShadow: "0 10px 28px #0b122233", pointerEvents: "none", transform: `translate3d(${event.clientX + 16}px,${event.clientY + 16}px,0)` });
       overlay.appendChild(dragGuide);
     }, true);
     document.addEventListener("dragover", event => {
@@ -101,8 +82,7 @@ async function installPresentation(page: Page) {
 }
 
 async function raisePresentation(page: Page) {
-  // Native modal dialogs enter the top layer. Keep recording-only captions and
-  // the pointer above their backdrop without changing the app's modal behavior.
+  // Native modal dialogs enter the top layer. Keep the recorded pointer above their backdrop without changing the app's modal behavior.
   await page.evaluate(() => {
     const overlay = document.getElementById("showcase-presentation")!;
     if (overlay.matches(":popover-open")) overlay.hidePopover();
@@ -112,7 +92,7 @@ async function raisePresentation(page: Page) {
 
 let pointer: Point = { x: 1460, y: 780 };
 
-async function movePointer(page: Page, point: Point, milliseconds = 650) {
+async function movePointer(page: Page, point: Point, milliseconds = 470) {
   const from = pointer;
   const steps = Math.max(12, Math.ceil(milliseconds / 25));
   for (let step = 1; step <= steps; step += 1) {
@@ -136,7 +116,7 @@ async function drag(page: Page, from: Point, to: Point) {
   await page.mouse.down();
   // Two small movements start Chromium's native HTML drag before the paced path.
   await movePointer(page, { x: from.x + 8, y: from.y + 4 }, 120);
-  await movePointer(page, to, 1200);
+  await movePointer(page, to, 850);
   await page.mouse.move(to.x, to.y); // Ensure a dragover at the final drop target.
   await page.waitForTimeout(120);
   await page.mouse.up();
@@ -153,7 +133,7 @@ test("records the feature showcase through the production gateway", async ({ pag
   let savedAuthoringDraft = false;
   let completed = false;
   const errors: string[] = [];
-  const chapters: Array<{ chapter: number; title: string; videoSeconds: number }> = [];
+  const chapters: Array<{ chapter: number; title: string; description: string; videoSeconds: number }> = [];
   const camera: CameraFrame[] = [];
   const readingHolds: Array<{ scene: string; startSeconds: number; endSeconds: number }> = [];
   let cameraState = { zoom: 1, centerX: appSize.width / 2, centerY: appSize.height / 2 };
@@ -209,28 +189,23 @@ test("records the feature showcase through the production gateway", async ({ pag
     }
   };
 
-  const field = (label: string) => page.locator("#config-panel label")
-    .filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input");
+  const stepName = page.getByRole("textbox", { name: "Step name", exact: true });
   const typeValue = async (target: Locator, value: string) => {
     await pointAt(target, true);
     await target.press("ControlOrMeta+A");
-    if (value) await target.pressSequentially(value, { delay: 65 });
+    if (value) await target.pressSequentially(value, { delay: 48 });
     else await target.press("Backspace");
     await target.press("Tab");
     await expect(target).toHaveValue(value);
   };
   const node = (label: string) => page.locator(".react-flow__node")
     .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
-  const closeInspector = async () => {
-    await pointAt(page.getByRole("button", { name: "Toggle inspector", exact: true }), true);
-    await expect(page.getByTestId("workflow-inspector-drawer")).toHaveAttribute("aria-hidden", "true");
-    await page.waitForTimeout(350);
-  };
-
+  const canvas = page.getByRole("region", { name: "Workflow canvas" });
   const clearCanvasSelection = async () => {
-    const point = await page.evaluate(() => {
-      const canvas = document.querySelector(".react-flow")!.getBoundingClientRect();
-      for (const y of [canvas.bottom - 150, canvas.top + 100]) for (const x of [600, 800, 1000]) {
+    const point = await canvas.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      for (const y of [bounds.bottom - 100, bounds.top + 100]) for (const fraction of [.5, .25, .75]) {
+        const x = bounds.left + bounds.width * fraction;
         if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return { x, y };
       }
       return null;
@@ -265,60 +240,23 @@ test("records the feature showcase through the production gateway", async ({ pag
     expect(Math.max(...errors), "Arrow endpoints stay attached to their handle dots").toBeLessThan(1);
   };
 
-  const graphGeometry = async () => {
-    const canvas = await page.locator(".react-flow").boundingBox();
-    const drawer = page.getByTestId("workflow-inspector-drawer");
-    const inspector = await drawer.getAttribute("aria-hidden") === "false" ? await drawer.boundingBox() : null;
-    const libraryPanel = await page.locator("#sidebar-panel").isVisible() ? await page.locator("#sidebar-panel").boundingBox() : null;
-    const boxes = await Promise.all((await page.locator(".react-flow__node").all()).map(item => item.boundingBox()));
-    if (!canvas || !boxes.length || boxes.some(box => !box)) throw new Error("The graph has no measurable canvas or nodes");
-    const nodes = boxes.filter(box => box !== null);
-    const area = {
-      left: libraryPanel ? libraryPanel.x + libraryPanel.width + 32 : canvas.x + 32,
-      top: canvas.y + 80,
-      right: (inspector?.x ?? canvas.x + canvas.width) - 76,
-      bottom: canvas.y + canvas.height - 92,
-    };
-    const bounds = { left: Math.min(...nodes.map(box => box.x)), top: Math.min(...nodes.map(box => box.y)), right: Math.max(...nodes.map(box => box.x + box.width)), bottom: Math.max(...nodes.map(box => box.y + box.height)) };
-    return { area, nodes, bounds };
-  };
   const frameGraph = async () => {
     await page.waitForTimeout(850); // Wait for the app's layout/fit transition.
-    for (let step = 0; step < 12; step += 1) {
-      const { area, bounds, nodes } = await graphGeometry();
-      if (bounds.right - bounds.left <= area.right - area.left && bounds.bottom - bounds.top <= area.bottom - area.top && Math.max(...nodes.map(box => box.width)) <= 300) break;
-      await pointAt(page.getByRole("button", { name: "zoom out", exact: true }), true);
-      await page.waitForTimeout(300);
-    }
-    const { area, bounds } = await graphGeometry();
-    const delta = { x: (area.left + area.right - bounds.left - bounds.right) / 2, y: (area.top + area.bottom - bounds.top - bounds.bottom) / 2 };
-    if (Math.abs(delta.x) > 1 || Math.abs(delta.y) > 1) {
-      const start = await page.evaluate(({ area, delta }) => {
-        for (const fy of [.2, .8, .4, .6]) for (const fx of [.5, .75, .25]) {
-          const point = { x: area.left + (area.right - area.left) * fx, y: area.top + (area.bottom - area.top) * fy };
-          if (point.x + delta.x < area.left || point.x + delta.x > area.right || point.y + delta.y < area.top || point.y + delta.y > area.bottom) continue;
-          if (document.elementFromPoint(point.x, point.y)?.classList.contains("react-flow__pane")) return point;
-        }
-        return null;
-      }, { area, delta });
-      expect(start, "A blank canvas point is available for panning").not.toBeNull();
-      await drag(page, start!, { x: start!.x + delta.x, y: start!.y + delta.y });
-    }
-    await expect.poll(async () => {
-      const { area, nodes } = await graphGeometry();
-      return nodes.every(box => box.x >= area.left - 1 && box.y >= area.top - 1 && box.x + box.width <= area.right + 1 && box.y + box.height <= area.bottom + 1);
-    }, { message: "Every node remains visible beside the Library and inspector" }).toBe(true);
+    await expect.poll(() => canvas.evaluate(element => {
+      const area = element.getBoundingClientRect();
+      const nodes = [...element.querySelectorAll(".react-flow__node")];
+      return nodes.length > 0 && nodes.every(node => {
+        const box = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return node.contains(hit) && box.left >= area.left && box.right <= area.right &&
+          box.top >= area.top && box.bottom <= area.bottom;
+      });
+    }), { message: "Every node remains visible beside the Library and inspector" }).toBe(true);
     if (await page.locator(".react-flow__edge").count()) await assertAttachedEdges();
   };
 
-  const chapter = async (number: number, title: string, description: string) => {
-    if (chapters.at(-1)?.chapter !== number) chapters.push({ chapter: number, title, videoSeconds: (Date.now() - recordingStarted) / 1000 });
-    await page.evaluate(({ number, title, description }) => {
-      document.getElementById("showcase-number")!.textContent = String(number).padStart(2, "0");
-      document.getElementById("showcase-title")!.textContent = title;
-      document.getElementById("showcase-description")!.textContent = description;
-      document.querySelectorAll("#showcase-progress span").forEach((segment, index) => segment.setAttribute("data-active", String(index < number)));
-    }, { number, title, description });
+  const chapter = (number: number, title: string, description: string) => {
+    chapters.push({ chapter: number, title, description, videoSeconds: (Date.now() - recordingStarted) / 1000 });
   };
 
   try {
@@ -336,88 +274,72 @@ test("records the feature showcase through the production gateway", async ({ pag
     await expect(page.getByRole("button", { name: "New workflow", exact: true })).toBeVisible();
     await expect(page.locator(".react-flow__node")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("button", { name: "Dark mode", exact: true })).toBeVisible();
     await installPresentation(page);
     const library = page.getByRole("button", { name: "Library", exact: true });
     if (!await page.locator("#sidebar-panel").isVisible()) await library.click();
-    await expect(page.locator('#sidebar-panel [draggable="true"]').filter({ has: page.getByText("Container", { exact: true }) })).toBeVisible();
+    const card = (label: string) => page.getByRole("button", { name: `Add ${label} step`, exact: true });
+    await expect(card("Container")).toBeVisible();
 
-    // React Flow fits its first node at 2× on an empty canvas. Prepare a useful
-    // working zoom through real controls, then remove this disposable setup node
-    // before the exported recording begins. Subsequent drops retain this view.
-    const containerCard = page.locator('#sidebar-panel [draggable="true"]').filter({ has: page.getByText("Container", { exact: true }) });
-    await drag(page, await center(containerCard), { x: 400, y: 350 });
-    await expect(page.locator(".react-flow__node")).toHaveCount(1);
-    await closeInspector();
-    await page.waitForTimeout(900);
-    while ((await node("Container").boundingBox())!.width > 230) {
-      await pointAt(page.getByRole("button", { name: "zoom out", exact: true }), true);
-      await page.waitForTimeout(300);
-    }
-    await pointAt(node("Container"), true);
-    await node("Container").focus();
-    await page.keyboard.press("Backspace");
-    await expect(page.locator(".react-flow__node")).toHaveCount(0);
-    if (await page.getByTestId("workflow-inspector-drawer").getAttribute("aria-hidden") === "false") await closeInspector();
-    await page.waitForTimeout(400);
-
-    await chapter(1, "Drag components onto the canvas", "Start with an empty workflow. Add the steps you need from Library.");
+    chapter(1, "Configure a container", "Drag a container onto the canvas. Set its image to busybox:1.37.");
     await page.waitForTimeout(400);
     trimStartSeconds = (Date.now() - recordingStarted) / 1000;
     chapters[0].videoSeconds = trimStartSeconds;
     frame(1, 800, 452, 0);
     await readFor("Empty canvas and component library", 2000);
-    for (const [index, [label, point]] of ([
-      ["Container", { x: 400, y: 350 }],
-      ["HTTP Request", { x: 710, y: 400 }],
-      ["Suspend", { x: 1020, y: 450 }],
-    ] as const).entries()) {
-      const card = page.locator('#sidebar-panel [draggable="true"]').filter({ has: page.getByText(label, { exact: true }) });
-      await drag(page, await center(card), point);
+    const addStep = async (label: string, index: number) => {
+      // Each drop and inspector resize refits the graph. Leave room for the
+      // handles by placing the next step beside the current rightmost step.
+      const point = await canvas.evaluate(element => {
+        const area = element.getBoundingClientRect();
+        const previous = [...element.querySelectorAll(".react-flow__node")]
+          .map(node => node.getBoundingClientRect()).sort((a, b) => b.right - a.right)[0];
+        return previous
+          ? { x: previous.right + 48, y: previous.top + previous.height / 2 }
+          : { x: area.left + area.width * .1, y: area.top + area.height * .35 };
+      });
+      await drag(page, await center(card(label)), point);
       await expect(page.locator(".react-flow__node")).toHaveCount(index + 1);
-      await closeInspector();
-      await page.waitForTimeout(500);
-    }
-    await readFor("Three steps added from Library", 1800);
+      await expect(page.locator("#config-panel")).toBeVisible();
+      await page.waitForTimeout(450);
+    };
 
-    await chapter(2, "Configure each step", "Set a container image, an HTTP request, and a manual approval.");
-    await pointAt(node("Container"), true);
-    await expect(field("Step Name")).toHaveValue("Container");
-    frame(1.55, 1250, 430);
+    await addStep("Container", 0);
+    await expect(stepName).toHaveValue("Container");
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
-    await typeValue(field("Step Name"), "prepare");
-    await typeValue(page.getByPlaceholder("e.g. alpine:latest", { exact: true }), "busybox:1.37");
+    await typeValue(stepName, "prepare");
+    await typeValue(page.getByRole("textbox", { name: "Image", exact: true }), "busybox:1.37");
     await expect(page.locator("#config-panel .monaco-editor .view-lines")).toContainText("echo hello");
     await readFor("Container settings", 1800);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await pointAt(node("HTTP Req"), true);
-    await expect(field("Step Name")).toHaveValue("HTTP Req");
-    frame(1.55, 1250, 430);
+    // Keep disconnected nodes readable while adding and wiring each step.
+    const trace = page.getByRole("button", { name: "Trace dependencies" });
+    if (await trace.getAttribute("aria-pressed") === "true") await pointAt(trace, true);
+    chapter(2, "Check the API", "Keep the default GET method and enter the endpoint URL.");
+    await addStep("HTTP Request", 1);
+    await expect(stepName).toHaveValue("HTTP Req");
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
-    await typeValue(field("Step Name"), "check-api");
+    await typeValue(stepName, "check-api");
     await typeValue(page.getByPlaceholder("https://api...", { exact: true }), "https://example.com");
     await expect(page.locator("#config-panel select")).toHaveValue("GET");
     await readFor("HTTP method and URL", 1800);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await pointAt(node("Pause"), true);
-    await expect(field("Step Name")).toHaveValue("Pause");
-    frame(1.55, 1250, 430);
+    chapter(3, "Wait for approval", "Clear the timeout so the workflow waits for a person to resume it.");
+    await addStep("Suspend", 2);
+    await expect(stepName).toHaveValue("Pause");
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
-    await typeValue(field("Step Name"), "approve");
+    await typeValue(stepName, "approve");
     await typeValue(page.getByPlaceholder("60s", { exact: true }), "");
     await expect(node("approve")).toContainText("Forever");
     await readFor("Manual approval has no time limit", 1600);
     frame();
     await page.waitForTimeout(900);
-    await closeInspector();
-
-    await clearCanvasSelection();
-    await chapter(3, "Draw the dependencies", "Connect output dots to input dots, then arrange the workflow.");
+    chapter(4, "Connect the steps", "Run the API check after preparation. Wait for approval after the check.");
     for (const [index, [from, to]] of [["prepare", "check-api"], ["check-api", "approve"]].entries()) {
       await drag(page, await center(node(from).locator(".react-flow__handle.source")), await center(node(to).locator(".react-flow__handle.target")));
       await expect(page.locator(".react-flow__edge")).toHaveCount(index + 1);
@@ -430,44 +352,25 @@ test("records the feature showcase through the production gateway", async ({ pag
     await pointAt(page.getByRole("button", { name: "Toggle layout direction", exact: true }), true);
     await frameGraph();
     await readFor("Connected vertical workflow", 2000);
+    chapter(5, "Review the YAML", "Check the generated Argo manifest beside the workflow.");
     await pointAt(node("prepare"), true);
     await pointAt(page.getByRole("button", { name: "YAML", exact: true }), true);
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("busybox:1.37");
     await expect(page.getByText("0 errors", { exact: true })).toBeVisible();
     await frameGraph();
-    frame(1.55, 1250, 430);
+    frame(1.32, 1100, 400);
     await page.waitForTimeout(900);
     await readFor("Generated Argo YAML", 3000);
     frame();
     await page.waitForTimeout(900);
-    await expect.poll(() => savedAuthoringDraft, { message: "The authored workflow was saved before leaving the app" }).toBe(true);
+    await expect.poll(() => savedAuthoringDraft, { message: "The authored workflow was saved before importing YAML" }).toBe(true);
 
-    await chapter(4, "Copy an official Argo example", "Open dag-diamond.yaml in the Argo Workflows repository.");
-    await page.waitForTimeout(1200);
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://github.com" });
-    await page.goto(officialExampleUrl, { waitUntil: "domcontentloaded" });
-    const copyRaw = page.getByRole("button", { name: "Copy raw file", exact: true });
-    await expect(copyRaw).toBeVisible({ timeout: 30000 });
-    await installPresentation(page);
-    await chapter(4, "Copy an official Argo example", "github.com/argoproj/argo-workflows · examples/dag-diamond.yaml");
-    frame();
-    await readFor("Official Argo source", 2000);
-    await pointAt(copyRaw, true);
-    const normalize = (value: string) => value.replace(/\r\n/g, "\n").trim();
-    await expect.poll(async () => normalize(await page.evaluate(() => navigator.clipboard.readText())), { message: "GitHub Copy raw file places the official YAML on the clipboard", timeout: 15000 }).toBe(normalize(officialSource));
+    chapter(6, "Import a second workflow", "Paste dag-diamond.yaml into a new tab to keep the first draft.");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: localOrigin });
+    await page.evaluate(source => navigator.clipboard.writeText(source), officialSource);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(officialSource);
     copiedOfficialSource = true;
-    await readFor("Official YAML copied", 1200);
-
-    await page.goto("/");
-    await expect(page.locator(".react-flow__node")).toHaveCount(3);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(2);
-    await installPresentation(page);
-    await chapter(5, "Paste and keep working", "Paste the YAML onto the canvas. Open it in a new tab to keep your first draft.");
-    frame();
-    // The source clipboard survives navigation. Paste through the browser's
-    // real keyboard shortcut; no synthetic ClipboardEvent or graph injection.
-    await movePointer(page, { x: 800, y: 700 });
-    await page.mouse.click(800, 700);
+    await clearCanvasSelection();
     await page.keyboard.press("ControlOrMeta+V");
     await expect(page.getByRole("dialog")).toContainText("pasted-workflow.yaml");
     await raisePresentation(page);
@@ -485,7 +388,17 @@ test("records the feature showcase through the production gateway", async ({ pag
     await expect(page.getByText("0 errors", { exact: true })).toBeVisible();
     await frameGraph();
     await page.screenshot({ path: testInfo.outputPath("imported-graph-yaml.png") });
-    await readFor("Imported graph and generated YAML", 3500);
+    await readFor("Imported graph and generated YAML", 2200);
+    chapter(7, "Rehearse a failure", "What happens to C and D if B fails? Test it in the browser.");
+    frame();
+    await pointAt(page.getByRole("tab", { name: "Rehearse" }), true);
+    await readFor("Parallel branches", 2400);
+    await pointAt(page.getByRole("button", { name: "Inspect B", exact: true }), true);
+    await pointAt(page.getByRole("button", { name: "Fail step", exact: true }), true);
+    await expect(page.getByRole("button", { name: "Inspect D", exact: true })).toHaveAttribute("data-state", "blocked");
+    await expect(page.getByRole("button", { name: "Inspect C", exact: true })).toHaveAttribute("data-state", "succeeded");
+    chapter(8, "C finishes. D stays blocked.", "C runs independently of B. D needs both branches to succeed.");
+    await readFor("C finishes and D is blocked", 5000);
     expect(errors).toEqual([]);
     trimEndSeconds = (Date.now() - recordingStarted) / 1000;
     completed = true;
@@ -499,7 +412,7 @@ test("records the feature showcase through the production gateway", async ({ pag
       startSeconds: trimStartSeconds, endSeconds: trimEndSeconds, durationSeconds: trimEndSeconds - trimStartSeconds, chapters,
       cameraCoordinateSpace: { width: appSize.width, height: appSize.height, origin: "top-left", units: "source pixels" },
       camera, readingHolds, completed,
-      capture: { kind: "continuous-browser-video", nativeFrameRate: 25, reducedMotion: "no-preference", actions: "Native mouse drag, paced typing, GitHub Copy raw file, and keyboard paste" },
+      capture: { kind: "continuous-browser-video", nativeFrameRate: 25, reducedMotion: "no-preference", actions: "Native mouse drag, paced typing, local Argo example, and keyboard paste" },
       source: { url: officialExampleUrl, fixture: "tests/e2e/fixtures/official-dag-diamond.yaml", copiedAndVerified: copiedOfficialSource },
     }, null, 2));
     await testInfo.attach("showcase-timing.json", { path: timingPath, contentType: "application/json" });

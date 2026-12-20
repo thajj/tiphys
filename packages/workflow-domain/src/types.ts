@@ -76,6 +76,7 @@ export interface WorkflowSpec {
 
   // Advanced Workflow Configs
   parallelism?: number;
+  suspend?: boolean;
   podGC?: {
     strategy?: 'OnPodCompletion' | 'OnPodSuccess' | 'OnFailure';
     deleteDelayDuration?: string;
@@ -121,6 +122,8 @@ export interface Workflow {
   spec: WorkflowSpec;
   status?: {
     phase: WorkflowPhase;
+    /** The development gateway created this local run without a cluster response. */
+    simulated?: boolean;
     startedAt?: string;
     finishedAt?: string;
     progress?: string;

@@ -17,6 +17,24 @@ export const getNodeSlug = (label: string): string => {
   return label.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'step';
 };
 
+export function nextStepLabel(label: string, nodes: AppNode[]): string {
+    const taken = new Set(nodes.map(node => getNodeSlug(node.data.label)));
+    let candidate = label;
+    for (let i = 2; taken.has(getNodeSlug(candidate)); i++) candidate = `${label} ${i}`;
+    return candidate;
+}
+
+export function validateStepNames(nodes: AppNode[]): string[] {
+    const taken = new Set<string>();
+    const errors = new Set<string>();
+    for (const node of nodes) {
+        const name = getNodeSlug(node.data.label);
+        if (taken.has(name)) errors.add(`Multiple steps use the Argo task name "${name}". Rename one of these steps.`);
+        taken.add(name);
+    }
+    return [...errors];
+}
+
 /**
  * Converts internal App Nodes/Edges into a full Argo Workflow Object
  */
@@ -27,9 +45,22 @@ export const generateWorkflowObject = (
     specConfig: WorkflowSpec
 ): any => {
     if (specConfig.editorSource) {
-        return generatePreservedWorkflowObject(nodes, edges, metadata, specConfig, generateWorkflowObject);
+        return generatePreservedWorkflowObject(nodes, edges, metadata, specConfig, renderGraph);
     }
 
+    const [error] = validateStepNames(nodes);
+    if (error) throw new Error(error);
+    return renderGraph(nodes, edges, metadata, specConfig);
+};
+
+// The preservation code uses this projection for diffs. Imported tasks keep
+// their original identities, including distinct names with the same slug.
+const renderGraph = (
+    nodes: AppNode[],
+    edges: AppEdge[],
+    metadata: WorkflowMetadata,
+    specConfig: WorkflowSpec,
+): any => {
     const templates: any[] = [];
     const dagTasks: any[] = [];
 
@@ -126,7 +157,7 @@ export const generateWorkflowObject = (
             }
 
             // Retry Strategy
-            if (d.retryStrategy?.limit || d.retryStrategy?.retryPolicy) {
+            if (d.retryStrategy?.limit !== undefined || d.retryStrategy?.retryPolicy) {
                 template.retryStrategy = {};
                 if (d.retryStrategy.limit !== undefined) template.retryStrategy.limit = d.retryStrategy.limit;
                 if (d.retryStrategy.retryPolicy) template.retryStrategy.retryPolicy = d.retryStrategy.retryPolicy;
@@ -279,7 +310,7 @@ export const generateWorkflowObject = (
 
 export const generateYaml = (nodes: AppNode[], edges: AppEdge[], metadata: WorkflowMetadata, spec: WorkflowSpec): string => {
     if (spec.editorSource) {
-        return generatePreservedYaml(nodes, edges, metadata, spec, generateWorkflowObject);
+        return generatePreservedYaml(nodes, edges, metadata, spec, renderGraph);
     }
     const obj = generateWorkflowObject(nodes, edges, metadata, spec);
     return yaml.dump(obj, { indent: 2, lineWidth: -1, noRefs: true });
@@ -296,7 +327,7 @@ export const generateWorkflowTemplateObject = (
         ...workflow,
         kind: 'WorkflowTemplate',
         metadata: {
-            ...(spec.editorSource ? preservedTemplateMetadata(nodes, edges, metadata, spec, generateWorkflowObject) : {}),
+            ...(spec.editorSource ? preservedTemplateMetadata(nodes, edges, metadata, spec, renderGraph) : {}),
             name: metadata.name,
             namespace: metadata.namespace,
             ...(metadata.labels && Object.keys(metadata.labels).length > 0 ? { labels: metadata.labels } : {}),

@@ -47,11 +47,12 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
       return { yamlString: undefined, exportError: error instanceof Error ? error.message : String(error) };
     }
   }, [nodes, edges, metadata, spec]);
-  const importedYaml = spec.editorSource
+  const importedYaml = exportError && spec.editorSource
     ? spec.editorSource.text ?? yaml.dump(spec.editorSource.document, { indent: 2, lineWidth: -1, noRefs: true })
     : undefined;
-  const [showImported, setShowImported] = useState(false);
-  useEffect(() => { if (!exportError) setShowImported(false); }, [exportError]);
+  const [openedImport, setOpenedImport] = useState<{ documentId?: string; yaml: string } | null>(null);
+  const showImported = openedImport && openedImport.documentId === documentId && openedImport.yaml === importedYaml;
+  useEffect(() => { if (!showImported) setOpenedImport(null); }, [showImported]);
 
   const handleApply = async (nextValue: string) => {
     const parsed = parseYamlToWorkflow(nextValue);
@@ -64,7 +65,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
 
   if (exportError && !(showImported && importedYaml)) {
     return (
-      <div className="flex flex-col gap-3 p-4">
+      <div className="custom-scrollbar flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto break-words p-4">
         <div
           role="alert"
           className="rounded-lg border border-[rgb(var(--wb-color-status-error)/0.3)] bg-[rgb(var(--wb-color-status-error)/0.08)] px-3 py-2.5 text-[13px] text-[rgb(var(--wb-color-status-error))]"
@@ -84,7 +85,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
           {importedYaml ? (
             <button
               type="button"
-              onClick={() => setShowImported(true)}
+              onClick={() => setOpenedImport({ documentId, yaml: importedYaml })}
               className="h-8 rounded-lg border border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] px-3 text-[12.5px] font-medium text-[rgb(var(--wb-color-text-primary))] wb-shadow-control transition-colors hover:border-[rgb(var(--wb-color-border-strong))]"
             >
               Open imported YAML
@@ -106,6 +107,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
 
   return (
     <YamlDocumentEditor
+      expandable
       title={exportError ? "Imported YAML" : "Workflow Manifest"}
       value={exportError ? importedYaml! : yamlString!}
       path={modelPath}
@@ -117,7 +119,7 @@ const YamlPreview: React.FC<YamlPreviewProps> = ({
       applySuccessMessage="YAML changes were applied to the pipeline graph."
       downloadFileName={`${metadata.name || "workflow"}${exportError ? "-imported" : ""}.yaml`}
       onApply={onUpdate ? handleApply : undefined}
-      onClose={onClose}
+      onClose={exportError ? () => setOpenedImport(null) : onClose}
       notice={
         exportError
           ? {

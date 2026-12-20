@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   GitBranch,
   MoonStar,
-  Settings,
   SunMedium,
   Terminal,
   XCircle,
@@ -78,14 +77,16 @@ function PreferenceOption(props: {
   label: string;
   description: string;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={props.onClick}
       aria-pressed={props.active}
+      disabled={props.disabled}
       className={cn(
-        "flex min-w-0 flex-1 items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)]",
+        "flex min-w-0 flex-1 items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--wb-color-accent-primary)/0.3)] disabled:opacity-50",
         props.active
           ? "border-[rgb(var(--wb-color-accent-primary))] bg-[rgb(var(--wb-node-blue-bg))] shadow-[0_0_0_1px_rgb(var(--wb-color-accent-primary)/0.25)]"
           : "border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-surface))] hover:border-[rgb(var(--wb-color-border-strong))] hover:bg-[rgb(var(--wb-color-bg-base))]",
@@ -167,7 +168,7 @@ export function ProfileSection(props: ProfileSectionProps) {
   ];
 
   return (
-    <div className="custom-scrollbar flex-1 overflow-y-auto bg-[rgb(var(--wb-color-bg-base))] px-5 py-6 md:px-8">
+    <div className="custom-scrollbar flex-1 overflow-y-auto bg-[rgb(var(--wb-color-bg-base))] px-3 py-6 sm:px-5 md:px-8">
       <div className="mx-auto flex max-w-5xl flex-col gap-5">
         {/* Clean Attio workspace settings summary strip */}
         <section className="rounded-xl border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-surface))] p-5 wb-shadow-e1">
@@ -195,7 +196,7 @@ export function ProfileSection(props: ProfileSectionProps) {
           <section className={cardClassName}>
             <div className="flex flex-col gap-5">
               <div>
-                <h2 className={cardTitleClassName}>Experience Preferences</h2>
+                <h2 className={cardTitleClassName}>Preferences</h2>
                 <p className={cardSubtitleClassName}>
                   Preferences are stored in this browser and reused the next time the builder opens.
                 </p>
@@ -208,14 +209,14 @@ export function ProfileSection(props: ProfileSectionProps) {
                     active={props.currentTheme === "light"}
                     icon={<SunMedium size={14} />}
                     label="Light"
-                    description="Crisp paper surfaces and hairline grids for reviews and demos."
+                    description="Use a white canvas."
                     onClick={() => props.onThemeChange("light")}
                   />
                   <PreferenceOption
                     active={props.currentTheme === "dark"}
                     icon={<MoonStar size={14} />}
                     label="Dark"
-                    description="Low-glare obsidian surfaces for focused workflow editing."
+                    description="Use a dark canvas."
                     onClick={() => props.onThemeChange("dark")}
                   />
                 </div>
@@ -230,14 +231,14 @@ export function ProfileSection(props: ProfileSectionProps) {
                     active={props.preferredHomeSection === "pipelines"}
                     icon={<GitBranch size={14} />}
                     label="Pipelines"
-                    description="Open the visual DAG builder by default."
+                    description="Open the workflow editor."
                     onClick={() => props.onPreferredHomeSectionChange("pipelines")}
                   />
                   <PreferenceOption
                     active={props.preferredHomeSection === "workflows"}
                     icon={<Activity size={14} />}
                     label="Workflows"
-                    description="Start from run monitoring and template management."
+                    description="View runs and templates."
                     onClick={() => props.onPreferredHomeSectionChange("workflows")}
                   />
                 </div>
@@ -249,17 +250,18 @@ export function ProfileSection(props: ProfileSectionProps) {
                 <p className={groupLabelClassName}>Default pipeline workspace</p>
                 <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
                   <PreferenceOption
-                    active={props.preferredPipelineView === "pipeline"}
+                    active={!props.permissions.canViewLogs || props.preferredPipelineView === "pipeline"}
                     icon={<GitBranch size={14} />}
-                    label="Pipeline DAG"
-                    description="Keep the graph editor front and center."
+                    label="Editor"
+                    description="Open the workflow graph."
                     onClick={() => props.onPreferredPipelineViewChange("pipeline")}
                   />
                   <PreferenceOption
-                    active={props.preferredPipelineView === "logs"}
+                    active={props.permissions.canViewLogs && props.preferredPipelineView === "logs"}
                     icon={<Terminal size={14} />}
-                    label="Execution Logs"
-                    description="Bias the workspace toward operational debugging."
+                    label="Executions"
+                    description="View dry runs and submission messages."
+                    disabled={!props.permissions.canViewLogs}
                     onClick={() => props.onPreferredPipelineViewChange("logs")}
                   />
                 </div>
@@ -271,7 +273,7 @@ export function ProfileSection(props: ProfileSectionProps) {
             <section className={cardClassName}>
               <div className="flex flex-col gap-3">
                 <div>
-                  <h2 className={cardTitleClassName}>Argo Context</h2>
+                  <h2 className={cardTitleClassName}>Argo context</h2>
                   <p className={cardSubtitleClassName}>Runtime metadata available to this builder session.</p>
                 </div>
                 <div className="rounded-[10px] border border-[rgb(var(--wb-color-border-hairline))] bg-[rgb(var(--wb-color-bg-base))] px-3.5">
@@ -289,9 +291,9 @@ export function ProfileSection(props: ProfileSectionProps) {
             <section className={cardClassName}>
               <div className="flex flex-col gap-3.5">
                 <div>
-                  <h2 className={cardTitleClassName}>Access Snapshot</h2>
+                  <h2 className={cardTitleClassName}>Access</h2>
                   <p className={cardSubtitleClassName}>
-                    Effective capabilities and feature gates for the current profile.
+                    Your permissions in this workspace.
                   </p>
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2">
@@ -306,95 +308,99 @@ export function ProfileSection(props: ProfileSectionProps) {
                       )}
                     >
                       {item.enabled ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-                      <span>{item.label}</span>
+                      <span>{item.label}<span className="sr-only">{item.enabled ? " enabled" : " disabled"}</span></span>
                     </div>
                   ))}
                 </div>
-                <div className="rounded-lg border border-dashed border-[rgb(var(--wb-color-border-subtle))] bg-[rgb(var(--wb-color-bg-base))] px-3 py-2.5">
-                  <div className="flex items-start gap-2">
-                    <Settings size={14} className="mt-0.5 shrink-0 text-[rgb(var(--wb-color-text-muted))]" />
-                    <p className="text-[12px] leading-relaxed text-[rgb(var(--wb-color-text-secondary))]">
-                      Identity fields like email, groups, or SSO claims are not exposed by the current
-                      shell contract yet, so this profile focuses on the execution context the app can
-                      show accurately today.
-                    </p>
-                  </div>
-                </div>
               </div>
             </section>
 
-            <section className={cardClassName}>
-              <div className="flex flex-col gap-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className={cardTitleClassName}>Browser Notifications</h2>
-                    <p className={cardSubtitleClassName}>Local browser alerts for workflow runs.</p>
+            {props.featureFlags.browserNotifications !== false ? (
+              <section className={cardClassName}>
+                <div className="flex flex-col gap-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2 className={cardTitleClassName}>Browser notifications</h2>
+                      <p className={cardSubtitleClassName}>Get alerts when a run finishes while you view Runs.</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <PlatformStatusBadge
+                        dot
+                        tone={
+                          props.notificationPermission === "granted"
+                            ? "success"
+                            : props.notificationPermission === "denied"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        Permission {props.notificationPermission}
+                      </PlatformStatusBadge>
+                      {props.notificationPreferences.muteAll ? (
+                        <PlatformStatusBadge tone="warning">Muted</PlatformStatusBadge>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <PlatformStatusBadge
-                      dot
-                      tone={
-                        props.notificationPermission === "granted"
-                          ? "success"
-                          : props.notificationPermission === "denied"
-                            ? "danger"
-                            : "warning"
+
+                  {props.notificationPermission === "denied" ? (
+                    <p className={cardSubtitleClassName}>Allow notifications in your browser settings to receive alerts.</p>
+                  ) : null}
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2">
+                    {(
+                      [
+                        ["workflowSucceeded", "Workflow success"],
+                        ["workflowFailed", "Workflow failure"],
+                      ] as Array<[BrowserNotificationCategory, string]>
+                    ).map(([category, label]) => {
+                      const enabled = props.notificationPreferences.categories[category];
+                      return (
+                        <Button
+                          key={category}
+                          type="button"
+                          aria-pressed={enabled}
+                          variant={enabled ? "default" : "outline"}
+                          onClick={() => toggleNotificationCategory(category)}
+                          className="justify-start"
+                        >
+                          <Bell size={13} />
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={props.notificationPreferences.muteAll ? "default" : "outline"}
+                      onClick={() =>
+                        props.onNotificationPreferencesChange({
+                          ...props.notificationPreferences,
+                          muteAll: !props.notificationPreferences.muteAll,
+                        })
                       }
                     >
-                      Permission {props.notificationPermission}
-                    </PlatformStatusBadge>
-                    <PlatformStatusBadge tone={props.notificationPreferences.muteAll ? "warning" : "info"}>
-                      {props.notificationPreferences.muteAll ? "Muted" : "Active"}
-                    </PlatformStatusBadge>
+                      {props.notificationPreferences.muteAll ? "Unmute all" : "Mute all"}
+                    </Button>
+                    {props.notificationPermission === "default" ? (
+                      <Button type="button" size="sm" variant="outline" onClick={props.onRequestNotificationPermission}>
+                        Request permission
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={props.notificationPermission !== "granted" || props.notificationPreferences.muteAll}
+                      onClick={props.onSendTestNotification}
+                    >
+                      Send test notification
+                    </Button>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2">
-                  {(
-                    [
-                      ["workflowSucceeded", "Workflow success"],
-                      ["workflowFailed", "Workflow failure"],
-                    ] as Array<[BrowserNotificationCategory, string]>
-                  ).map(([category, label]) => {
-                    const enabled = props.notificationPreferences.categories[category];
-                    return (
-                      <Button
-                        key={category}
-                        type="button"
-                        variant={enabled ? "default" : "outline"}
-                        onClick={() => toggleNotificationCategory(category)}
-                        className="justify-start"
-                      >
-                        <Bell size={13} />
-                        {label}
-                      </Button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap gap-2 border-t border-[rgb(var(--wb-color-border-hairline))] pt-3">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={props.notificationPreferences.muteAll ? "default" : "outline"}
-                    onClick={() =>
-                      props.onNotificationPreferencesChange({
-                        ...props.notificationPreferences,
-                        muteAll: !props.notificationPreferences.muteAll,
-                      })
-                    }
-                  >
-                    {props.notificationPreferences.muteAll ? "Unmute all" : "Mute all"}
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={props.onRequestNotificationPermission}>
-                    Request permission
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={props.onSendTestNotification}>
-                    Send test notification
-                  </Button>
-                </div>
-              </div>
-            </section>
+              </section>
+            ) : null}
           </div>
         </div>
       </div>

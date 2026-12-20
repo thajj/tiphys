@@ -5,11 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## Unreleased
 
-### Changed
-
-- Tooling uses the pnpm release pinned by `packageManager` in `package.json` (12.16.1, previously 10.29.3). CI and the container image read that field instead of a second pin, and `engineStrict` lives in `pnpm-workspace.yaml` rather than `.npmrc`.
+- Rehearse an Argo workflow locally. Simulate a failed step, compare schedules and inspect the critical path without submitting a run.
+- Expand code and YAML editors across the workspace. Use the top navigation to toggle the Library, output and inspector.
+- Use the compact navigation menu on phones and inspect steps with the keyboard.
+- The project upgraded pnpm from 10.29.3 to 12.16.1. CI and Docker use the version in the `packageManager` field of `package.json`. The `engineStrict` setting moved to `pnpm-workspace.yaml`.
 
 ## [0.1.0] - 2026-10-25
 

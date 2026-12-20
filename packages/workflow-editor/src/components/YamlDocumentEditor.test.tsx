@@ -10,6 +10,42 @@ vi.mock("@monaco-editor/react", () => ({
 }));
 
 describe("YAML document drafts", () => {
+  it("validates the current draft before a keyboard save and restores focus to Edit", async () => {
+    const onApply = vi.fn();
+    render(<PlatformThemeProvider>
+      <YamlDocumentEditor title="Manifest" path="file:///workflow.yaml" value="name: first" onApply={onApply} />
+    </PlatformThemeProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const source = screen.getByLabelText("YAML source");
+    fireEvent.change(source, { target: { value: "name: [" } });
+    fireEvent.keyDown(source, { key: "s", ctrlKey: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(/unexpected end/i);
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.change(source, { target: { value: "name: next" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.keyDown(source, { key: "s", metaKey: true });
+    expect(await screen.findByRole("button", { name: "Edit" })).toHaveFocus();
+    expect(onApply).toHaveBeenCalledExactlyOnceWith("name: next");
+  });
+
+  it("prevents a second edit while applying the previous one", async () => {
+    let resolve!: () => void;
+    const onApply = vi.fn(() => new Promise<void>(complete => { resolve = complete; }));
+    render(<PlatformThemeProvider>
+      <YamlDocumentEditor title="Manifest" path="file:///workflow.yaml" value="name: first" onApply={onApply} />
+    </PlatformThemeProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const source = screen.getByLabelText("YAML source");
+    fireEvent.change(source, { target: { value: "name: next" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(source).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fireEvent.keyDown(source, { key: "s", ctrlKey: true });
+    expect(onApply).toHaveBeenCalledOnce();
+    resolve();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
   it("never applies one document's pending draft to another document", async () => {
     const firstApply = vi.fn();
     const secondApply = vi.fn();
@@ -37,6 +73,7 @@ describe("YAML document drafts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByRole("textbox", { name: "YAML source" }), { target: { value: "name: pending" } });
     rerender(<PlatformThemeProvider><YamlDocumentEditor {...props} value="name: external-update" /></PlatformThemeProvider>);
+    expect(screen.getByRole("alert")).toHaveTextContent(/replace the newer version/i);
     expect((screen.getByRole("textbox", { name: "YAML source" }) as HTMLTextAreaElement).value).toBe("name: pending");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect((screen.getByRole("textbox", { name: "YAML source" }) as HTMLTextAreaElement).value).toBe("name: external-update");

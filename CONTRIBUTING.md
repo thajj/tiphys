@@ -55,8 +55,9 @@ UPDATE_DOC_SCREENSHOTS=1 pnpm exec playwright test tests/e2e/documentation.spec.
 
 This runs the compiled production app with editor permissions and AI integration enabled through runtime configuration. Deterministic Argo and Gemini fixtures supply sample data and responses; the capture does not require external services or real credentials. The pipeline comes from `examples/hello-workflow.yaml`.
 
-The capture updates three files:
+The capture updates four files.
 
+- `docs/images/workflow-rehearsal.png` shows the simulated failure.
 - `docs/images/workflow-builder.png` — the visual pipeline and node settings.
 - `docs/images/yaml-editor.png` — the editable manifest and local validation.
 - `docs/images/ai-assistant.png` — the enabled workflow-generation assistant.
@@ -65,16 +66,18 @@ Inspect every image for current Tiphys branding, legible text, unclipped control
 
 ### Live product walkthrough
 
-The showcase records real browser interaction with the compiled app. It starts with an empty canvas, drags components from Library, types task settings, draws connections, then copies the official Argo diamond example and pastes it into a new draft. Normal app animations stay enabled. Do not replace these actions with a sequence of screenshots.
+The showcase records real browser interaction with the compiled app. Keep the inspector open as you add and configure each step. Connect the steps, review the YAML, then paste the Argo diamond example into a new tab and rehearse a failure. Normal app animations stay enabled. Do not replace these actions with a sequence of screenshots.
 
-Install `ffmpeg` with `libvpx-vp9` and `libx264`, plus `ffprobe`, then run:
+The recorder captures the light editor at 1600 × 904. The renderer uses `npx` to run HyperFrames 0.10.40 and downloads GSAP 3.14.2 with a checksum check. HyperFrames renders the chapter captions and progress line in a separate 96 pixel strip. Edit the captions in `tests/e2e/showcase.spec.ts` and the animation in `scripts/showcase/captions.html`.
+
+Install `ffmpeg` with `libvpx-vp9` and `libx264`. Install `ffprobe` and run these commands.
 
 ```sh
 RUN_SHOWCASE=1 pnpm exec playwright test tests/e2e/showcase.spec.ts --workers=1
 node scripts/render-showcase.mjs INPUT_WEBM --timing SHOWCASE_TIMING_JSON --poster-seconds POSTER_SECONDS
 ```
 
-Use the recording and `showcase-timing.json` attached to the same successful test under `test-results/`. `POSTER_SECONDS` selects a frame within the trimmed output; choose a readable view of the connected graph. The recording is opt-in and needs access to GitHub for the official example. It uses temporary sample services and credentials, and does not execute workloads.
+Use the recording and `showcase-timing.json` attached to the same successful test under `test-results/`. `POSTER_SECONDS` selects a frame within the trimmed output; choose a readable view of the connected graph. The recording copies `tests/e2e/fixtures/official-dag-diamond.yaml` to the browser clipboard and verifies its contents before pasting. It uses temporary sample services and credentials, and does not execute workloads.
 
 The renderer produces four files in `docs/media/`:
 
@@ -85,11 +88,11 @@ The renderer produces four files in `docs/media/`:
 
 The source recording contains the live UI motion. Camera movement renders at 60 fps; this does not turn the browser capture into native 60 fps footage. Keep captions outside the app and use brief zooms only where they make a control or value easier to read. Preserve the whole drag or connection gesture. Allow time to read the resulting settings and YAML.
 
-Use `--output DIRECTORY` to render a review copy before replacing the committed media. The renderer checks dimensions, codecs, duration, and complete decoding. Watch both exports in full and inspect the poster before committing. Check text legibility, cursor movement, visible drag previews, connection alignment, chapter timing, and the sample-service disclosure. Keep the three static screenshots alongside the video.
+Use `--output DIRECTORY` to render a review copy before replacing the committed media. The renderer checks dimensions, codecs, duration, and complete decoding. Watch both exports in full and inspect the poster before committing. Check text legibility, cursor movement, visible drag previews, connection alignment, chapter timing, and the sample-service disclosure. Keep the four static screenshots alongside the video.
 
 For local review, serve the repository over HTTP and open `docs/media/preview.html`. The player uses the same chapter metadata and provides playback controls, seeking, and fullscreen.
 
-For GitHub playback, attach the reviewed WebM through the README editor and copy its stable `github.com/user-attachments/assets/…` URL. A standalone attachment URL renders a video player in Markdown. Keep the repository copies as downloads and verify anonymous playback after saving the README. Never use the temporary signed CDN URL from the player.
+The README links the poster to the MP4 on the main branch. Keep that link and the WebM download in sync with the exported files.
 
 The poster supports article previews and the local chapter player. GitHub repository file links and arbitrary Medium video links do not provide an inline player. Use a supported video provider for inline Medium playback if one is available; otherwise link the poster to the video. A video preserves the recorded interaction, but it is not a clickable replica of the product.
 

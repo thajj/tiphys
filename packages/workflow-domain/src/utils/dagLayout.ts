@@ -1,7 +1,7 @@
 import dagre from 'dagre';
 import { Node, Edge, Position } from 'reactflow';
 
-const DEFAULT_NODE_WIDTH = 220;
+const DEFAULT_NODE_WIDTH = 232;
 const DEFAULT_NODE_HEIGHT = 74;
 
 /**
@@ -16,6 +16,7 @@ export const estimateNodeHeight = (node: Node): number => {
   if (!data) return DEFAULT_NODE_HEIGHT;
   const hasFooter = Boolean(
     data.container?.image ||
+    data.script?.image ||
     (data as any).image ||
     data.type === 'http' ||
     data.type === 'sub-workflow' ||
@@ -25,16 +26,22 @@ export const estimateNodeHeight = (node: Node): number => {
   return hasFooter ? 74 : 48;
 };
 
-/**
- * Calculates an optimal hierarchical DAG layout using Dagre.
- */
+interface DagLayout {
+  nodes: Node[];
+  edges: Edge[];
+  /** Dagre points include both endpoints and use the same coordinates as the nodes. */
+  routes?: Map<string, { x: number; y: number }[]>;
+}
+
 export const getLayoutedElements = (
   nodes: Node[],
   edges: Edge[],
   direction: 'TB' | 'LR' = 'LR',
-): { nodes: Node[]; edges: Edge[] } => {
+  includeRoutes = false,
+  spacing?: { node: number; rank: number },
+): DagLayout => {
   if (nodes.length === 0) {
-    return { nodes: [], edges };
+    return includeRoutes ? { nodes: [], edges, routes: new Map() } : { nodes: [], edges };
   }
 
   const isHorizontal = direction === 'LR';
@@ -42,8 +49,8 @@ export const getLayoutedElements = (
   g.setDefaultEdgeLabel(() => ({}));
   g.setGraph({
     rankdir: direction,
-    nodesep: isHorizontal ? 50 : 60,
-    ranksep: isHorizontal ? 90 : 80,
+    nodesep: spacing?.node ?? (isHorizontal ? 50 : 60),
+    ranksep: spacing?.rank ?? (isHorizontal ? 90 : 80),
     marginx: 40,
     marginy: 40,
   });
@@ -82,5 +89,13 @@ export const getLayoutedElements = (
     };
   });
 
-  return { nodes: newNodes, edges };
+  const layout: DagLayout = { nodes: newNodes, edges };
+  if (includeRoutes) {
+    layout.routes = new Map();
+    for (const edge of edges) {
+      const points = g.edge(edge.source, edge.target)?.points;
+      if (points) layout.routes.set(edge.id, points);
+    }
+  }
+  return layout;
 };

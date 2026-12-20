@@ -14,6 +14,7 @@ describe("generateWorkflowObject", () => {
             label: "Extract Data",
             type: "container",
             status: "Pending",
+            retryStrategy: { limit: 0 },
             container: { image: "python:3.11", command: "python extract.py" },
           },
         },
@@ -46,5 +47,7 @@ describe("generateWorkflowObject", () => {
     expect(workflow.kind).toBe("Workflow");
     expect(workflow.spec.entrypoint).toBe("main");
     expect(workflow.spec.templates[0].dag.tasks).toHaveLength(2);
+    expect(workflow.spec.templates[1].retryStrategy).toEqual({ limit: 0 });
+    expect(workflow.spec.templates[2].retryStrategy).toBeUndefined();
   });
 });

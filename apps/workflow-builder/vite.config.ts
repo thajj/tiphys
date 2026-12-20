@@ -2,9 +2,10 @@ import path from "path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import react from "@vitejs/plugin-react";
 import autoprefixer from "autoprefixer";
+import type { Plugin as PostcssPlugin } from "postcss";
 import tailwindcss from "tailwindcss";
 import type { Connect } from "vite";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, normalizePath } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { defaultFeatureFlags, defaultPermissions } from "../../packages/platform-sdk/src";
 import type {
@@ -18,6 +19,22 @@ import {
   type DevProxyEnv,
   resolveDevProxyEnv,
 } from "./devProxyEnv";
+
+// React Flow 11 resets focus outlines even in its base stylesheet. Keep the
+// browser indicator as a fallback for the graph styles in editor.css.
+const preserveGraphFocus: PostcssPlugin = {
+  postcssPlugin: "preserve-graph-focus",
+  Once(root) {
+    const file = root.source?.input.file;
+    if (!file || !normalizePath(file).endsWith("/reactflow/dist/style.css")) return;
+    root.walkRules(/\.react-flow__[^,]*:focus/, rule => {
+      rule.walkDecls("outline", declaration => {
+        if (declaration.value === "none") declaration.remove();
+      });
+      if (!rule.nodes.length) rule.remove();
+    });
+  },
+};
 
 type DraftRecord = Record<string, unknown>;
 
@@ -149,6 +166,7 @@ const createFallbackWorkflow = (namespace: string, workflow: Record<string, unkn
     },
     status: {
       phase: "Running",
+      simulated: true,
       startedAt: now,
       progress: "0/1",
     },
@@ -158,7 +176,7 @@ const createFallbackWorkflow = (namespace: string, workflow: Record<string, unkn
   workflowFallbackLogs.set(
     resourceKey(namespace, name),
     [
-      `[${now}] Workflow submitted through Tiphys dev gateway.`,
+      `[${now}] The development gateway could not reach Argo. This run is a local preview.`,
       `Workflow: ${name}`,
       `Namespace: ${namespace}`,
     ].join("\n"),
@@ -490,37 +508,17 @@ const createDevPlatformPlugin = (env: DevProxyEnv) => ({
             return;
           }
 
-          if (name && action === "suspend" && req.method === "PUT") {
+          if (name && (action === "suspend" || action === "resume") && req.method === "PUT") {
             const fallbackWorkflow = workflowFallbackStore.get(fallbackWorkflowKey);
             if (fallbackWorkflow) {
               workflowFallbackStore.set(fallbackWorkflowKey, {
                 ...fallbackWorkflow,
-                status: {
-                  ...fallbackWorkflow.status,
-                  phase: "Pending",
-                },
+                spec: { ...fallbackWorkflow.spec, suspend: action === "suspend" },
               });
               sendJson(res, 200, { updated: true });
               return;
             }
-            await proxyArgo(env, req, res, `/api/v1/workflows/${namespace}/${name}/suspend`, {});
-            return;
-          }
-
-          if (name && action === "resume" && req.method === "PUT") {
-            const fallbackWorkflow = workflowFallbackStore.get(fallbackWorkflowKey);
-            if (fallbackWorkflow) {
-              workflowFallbackStore.set(fallbackWorkflowKey, {
-                ...fallbackWorkflow,
-                status: {
-                  ...fallbackWorkflow.status,
-                  phase: "Running",
-                },
-              });
-              sendJson(res, 200, { updated: true });
-              return;
-            }
-            await proxyArgo(env, req, res, `/api/v1/workflows/${namespace}/${name}/resume`, {});
+            await proxyArgo(env, req, res, `/api/v1/workflows/${namespace}/${name}/${action}`, {});
             return;
           }
         }
@@ -552,6 +550,7 @@ export default defineConfig(({ mode }) => {
     css: {
       postcss: {
         plugins: [
+          preserveGraphFocus,
           tailwindcss({ config: path.resolve(__dirname, "../../tailwind.config.cjs") }),
           autoprefixer(),
         ],
