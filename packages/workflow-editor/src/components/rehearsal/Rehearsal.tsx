@@ -3,7 +3,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleX, FlaskConical, RotateCcw, Route, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { buildRehearsal, type AppEdge, type AppNode, type WorkflowSpec } from '@tiphys/workflow-domain';
 import { Button } from '@tiphys/ui-platform';
-import { RehearsalGraph, seconds, StateIcon, stateAt } from './RehearsalGraph';
+import { blockReason, RehearsalGraph, seconds, StateIcon, stateAt } from './RehearsalGraph';
 import { RunTimeline } from './RunTimeline';
 
 type RehearsalProps = {
@@ -18,6 +18,11 @@ type RehearsalProps = {
 export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen }: RehearsalProps) {
   const [durations, setDurations] = useState(new Map<string, number>());
   const [failedId, setFailedId] = useState(() => nodes.find((node) => node.id === initialFailure)?.id);
+  const source = spec.editorSource;
+  const isDag = !source || source.entrypointKind === 'dag';
+  const entry = source?.document.spec?.templates?.find((template: { name: string }) => template.name === spec.entrypoint);
+  const initialFailFast = isDag && entry?.dag?.failFast !== false;
+  const [failFast, setFailFast] = useState(initialFailFast);
   const initialLimit = Number(spec.parallelism) > 0 ? Number(spec.parallelism) : undefined;
   const [parallelism, setParallelism] = useState(initialLimit);
   const [selectedId, setSelectedId] = useState(failedId ?? nodes[0].id);
@@ -27,10 +32,10 @@ export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen 
     () => buildRehearsal(nodes, edges, { parallelism: initialLimit }),
     [nodes, edges, initialLimit],
   );
-  const changed = !!failedId || durations.size > 0 || parallelism !== initialLimit;
+  const changed = !!failedId || durations.size > 0 || parallelism !== initialLimit || failFast !== initialFailFast;
   const plan = useMemo(
-    () => (changed ? buildRehearsal(nodes, edges, { durations, failedId, parallelism }) : baseline),
-    [nodes, edges, durations, failedId, parallelism, baseline, changed],
+    () => (changed ? buildRehearsal(nodes, edges, { durations, failedId, failFast, parallelism }) : baseline),
+    [nodes, edges, durations, failedId, failFast, parallelism, baseline, changed],
   );
   const { time, playing, seek, toggle } = usePlayback(plan.duration);
   const selected = nodes.find((node) => node.id === selectedId) ?? nodes[0];
@@ -80,6 +85,7 @@ export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen 
     setFailedId(undefined);
     setDurations(new Map());
     setParallelism(initialLimit);
+    setFailFast(initialFailFast);
     setShowPath(false);
   }
 
@@ -170,6 +176,25 @@ export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen 
             )}
           </div>
           <NumberField label="Parallel steps" value={parallelism} placeholder="Unlimited" onChange={changeLimit} />
+          {failedId && isDag && (
+            <>
+              <label className="mt-4 flex items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={failFast}
+                  onChange={(event) => {
+                    seek(null);
+                    setFailFast(event.target.checked);
+                  }}
+                />
+                Fail fast
+              </label>
+              <p>{failFast ? 'Running tasks finish. No new tasks start.' : 'Independent branches can start new tasks.'}</p>
+              {failFast !== initialFailFast && (
+                <p>The workflow has fail fast {initialFailFast ? 'on' : 'off'}. This change only affects the rehearsal.</p>
+              )}
+            </>
+          )}
           {compareLimit && (
             <Comparison
               label={compareLimit.limit === 1 ? 'Try one at a time' : 'Try unlimited'}
@@ -186,7 +211,7 @@ export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen 
           </div>
           <p>
             {step.blockedBy
-              ? `Blocked by ${labels.get(step.blockedBy)}.`
+              ? `${blockReason(step, labels)}.`
               : `Starts at ${seconds(step.start)}. ${step.outcome === 'failed' ? 'Fails' : 'Ends'} at ${seconds(step.end)}.`}
           </p>
           <NumberField
@@ -238,7 +263,7 @@ export function Rehearsal({ nodes, edges, spec, starter, initialFailure, onOpen 
           <p>Leaving the rehearsal clears your changes. Your draft stays intact.</p>
           <details>
             <summary>How estimates work</summary>
-            <p>Each step runs once after all its dependencies succeed. Other branches continue after a failure.</p>
+            <p>Each step runs once after all its dependencies succeed.</p>
             <p>
               Tiphys uses sample durations by step type and any fixed suspension times. It skips retries, loops,
               conditions and Argo scheduling rules. Deadlines only affect the comparison.

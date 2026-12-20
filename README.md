@@ -34,10 +34,11 @@ Try these experiments on the starter pipeline.
 1. Click **Reset**. Play the timeline or drag the time control. At 8 seconds, `validate` and `transform` start together. The pipeline finishes at 24 seconds.
 2. Select `validate` and click **Try 4s**. The finish time stays at 24 seconds because `publish` still waits for `transform`. Shorten `transform` to 4 seconds too. The pipeline now finishes at 20 seconds.
 3. Reset the scenario and choose **Try one at a time**. The estimate rises to 32 seconds. **Critical path** marks one sequence of steps that determines the finish time, including waits for a free slot.
+4. Reset and choose **Try one at a time**. Select `validate` and click **Fail step**. With **Fail fast** on, `transform` never starts. Turn it off and `transform` finishes. In both cases, `publish` stays blocked because it needs `validate`.
 
 Tiphys uses sample durations by step type and reads fixed suspension times. You can change the estimates and the limit on parallel steps. The timeline compares your scenario with the original schedule. If the workflow has a deadline, Tiphys shows how much time remains or how far the estimate exceeds it.
 
-The rehearsal uses the dependencies on the canvas. Each step requires all its parents to succeed. Independent branches continue after a failure. Tiphys skips conditions, retries, loop expansion and cluster scheduling. For graphs with more than 500 steps, use the timeline to inspect steps. Leaving the rehearsal clears the scenario. Rehearsing never changes your manifest or submits a workflow.
+The rehearsal uses the dependencies on the canvas. Each step requires all its parents to succeed. Tiphys follows the [Argo DAG default](https://argo-workflows.readthedocs.io/en/latest/walk-through/dag/#fail-fast) and stops starting tasks after a failure. Running tasks finish. If the entrypoint sets `dag.failFast: false`, independent branches can start new tasks. Tiphys skips conditions, retries, loop expansion and cluster scheduling. For graphs with more than 500 steps, use the timeline to inspect steps. Leaving the rehearsal clears the scenario. Rehearsing never changes your manifest or submits a workflow.
 
 ### Build a workflow without writing YAML
 
@@ -74,7 +75,7 @@ Use **Ask AI** to draft a workflow, **Analyze with AI** for feedback on dependen
 
 ## Quickstart
 
-Use **Node.js 24** and **pnpm 12.16.1**, the versions used by CI. `.nvmrc` selects Node 24; `package.json` pins pnpm.
+Use **Node.js 24** and the pnpm version in the `packageManager` field of `package.json`, the versions used by CI. `.nvmrc` selects Node 24.
 
 ```sh
 git clone https://github.com/thajj/tiphys.git

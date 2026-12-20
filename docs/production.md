@@ -47,7 +47,7 @@ Template updates require the current `metadata.resourceVersion` from Argo; missi
 
 ## Verification and operation
 
-Use Node.js 24 and pnpm 12.16.1. Run `pnpm install --frozen-lockfile`, `pnpm audit:check`, `pnpm lint`, `pnpm test`, `pnpm build`, then `pnpm exec playwright install chromium` and `pnpm e2e`. Browser tests run the compiled production server with a local Argo fixture. Unit tests cover proxy proof, permissions, CSRF, namespace restrictions, upstream request envelopes, failure propagation, request limits, template revision conflicts, and persisted drafts. Integration fixtures do not prove compatibility with a particular live cluster or identity provider.
+Use Node.js 24 and the pnpm version in the `packageManager` field of `package.json`. Run `pnpm install --frozen-lockfile`, `pnpm audit:check`, `pnpm lint`, `pnpm test`, `pnpm build`, then `pnpm exec playwright install chromium` and `pnpm e2e`. Browser tests run the compiled production server with a local Argo fixture. Unit tests cover proxy proof, permissions, CSRF, namespace restrictions, upstream request envelopes, failure propagation, request limits, template revision conflicts, and persisted drafts. Integration fixtures do not prove compatibility with a particular live cluster or identity provider.
 
 ### Recorded live compatibility check
 
