@@ -8,6 +8,7 @@ export interface RehearsalStep {
   duration: number;
   outcome: 'succeeded' | 'failed' | 'blocked';
   blockedBy?: string;
+  blockedByFailFast?: boolean;
 }
 
 export interface RehearsalPlan {
@@ -20,6 +21,7 @@ export interface RehearsalPlan {
 interface RehearsalOptions {
   durations?: ReadonlyMap<string, number>;
   failedId?: string;
+  failFast?: boolean;
   parallelism?: number;
 }
 
@@ -68,7 +70,7 @@ function stepSeconds(node: AppNode, override = 0) {
 export function buildRehearsal(
   nodes: AppNode[],
   edges: AppEdge[],
-  { durations, failedId, parallelism = 0 }: RehearsalOptions = {},
+  { durations, failedId, failFast = true, parallelism = 0 }: RehearsalOptions = {},
 ): RehearsalPlan {
   const { parents, children, levels, byInputOrder } = buildDependencyGraph(nodes, edges);
   const limit = Number.isInteger(parallelism) && parallelism > 0 ? parallelism : Infinity;
@@ -118,6 +120,12 @@ export function buildRehearsal(
       .sort(byInputOrder);
     running = running.filter((step) => step.end !== now);
 
+    // A failure takes precedence over tasks released at the same time.
+    if (failFast && failedId !== undefined && (scheduled.get(failedId)?.end ?? Infinity) <= now) {
+      next = ready.length;
+      continue;
+    }
+
     const released: string[] = [];
     for (const id of finished) {
       if (id === failedId) continue;
@@ -136,14 +144,17 @@ export function buildRehearsal(
   }
   criticalPath.reverse();
 
-  // Only descendants of the failed task remain unscheduled. Report the immediate
-  // dependency that prevented each task from starting, even at a later join.
+  // Prefer a failed dependency at joins, even if another parent never started.
+  const dependencyFailures = new Set([failedId]);
   const steps = levels.flat().map((id) => {
     const step = scheduled.get(id);
     if (step) return step;
-    const blockedBy = parents.get(id)!.find((parentId) => scheduled.get(parentId)?.outcome !== 'succeeded')!;
+    const blockedBy = parents.get(id)!.find((parentId) => dependencyFailures.has(parentId));
     const time = scheduled.get(failedId!)!.end;
-    return { id, start: time, end: time, duration: 0, outcome: 'blocked' as const, blockedBy };
+    const blocked = { id, start: time, end: time, duration: 0, outcome: 'blocked' as const };
+    if (blockedBy === undefined) return { ...blocked, blockedBy: failedId, blockedByFailFast: true };
+    dependencyFailures.add(id);
+    return { ...blocked, blockedBy };
   });
   return { steps, duration: now, peak, criticalPath };
 }

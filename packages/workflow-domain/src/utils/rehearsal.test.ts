@@ -116,6 +116,23 @@ describe('buildRehearsal', () => {
     expect(plan).toMatchObject({ duration: 14, peak: 2, criticalPath: ['b', 'd'] });
   });
 
+  it.each([2, 8])('stops queued and newly released tasks on failure at %is', (time) => {
+    const nodes = ['fail', 'running', 'queued', 'next', 'join'].map((id) => step(id));
+    const edges = [edge('running', 'next'), edge('queued', 'join'), edge('fail', 'join')];
+    const options = { failedId: 'fail', parallelism: 2, durations: new Map([['fail', time]]) };
+    const plan = buildRehearsal(nodes, edges, options);
+    expect(plan.duration).toBe(8);
+    expect(plan.steps.find((item) => item.id === 'running')?.outcome).toBe('succeeded');
+    expect(plan.steps.filter((item) => item.blockedByFailFast).map((item) => item.id)).toEqual(['queued', 'next']);
+    const join = plan.steps.find((item) => item.id === 'join')!;
+    expect(join).toMatchObject({ blockedBy: 'fail', start: time, outcome: 'blocked' });
+    expect(join.blockedByFailFast).toBeUndefined();
+
+    const continued = buildRehearsal(nodes, edges, { ...options, failFast: false });
+    expect(continued.duration).toBe(16);
+    expect(continued.steps.filter((item) => item.outcome === 'blocked').map((item) => item.id)).toEqual(['join']);
+  });
+
   it('blocks descendants at the failure time and continues an independent branch', () => {
     const nodes = [step('a'), step('b'), step('c'), step('d'), step('e')];
     const edges = [edge('a', 'c'), edge('b', 'd'), edge('c', 'd'), edge('d', 'e')];

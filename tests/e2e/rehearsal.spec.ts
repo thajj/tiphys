@@ -40,6 +40,33 @@ test("rehearses a failed branch and compares parallel and serial runs locally", 
   expect(submissions).toEqual([]);
 });
 
+test("compares fail fast with a queued branch using the keyboard", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openEditor(page, testInfo);
+  const launcher = page.getByTestId("empty-canvas-launcher");
+  await launcher.getByRole("button", { name: "Fail validate" }).click();
+  await launcher.getByRole("button", { name: "View timeline" }).click();
+  const limit = page.getByRole("spinbutton", { name: "Parallel steps" });
+  await limit.fill("1");
+  await limit.press("Tab");
+  const policy = page.getByRole("checkbox", { name: "Fail fast" });
+  await expect(policy).toBeFocused();
+  await expect(policy).toBeChecked();
+  await expect(page.getByLabel("Scenario duration")).toHaveText("16s");
+  await step(page, "transform").click();
+  await expect(page.getByRole("region", { name: "Selected step" })).toContainText(
+    "Fail fast stopped new tasks when validate failed",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await policy.scrollIntoViewIfNeeded();
+  await expect(policy).toBeInViewport();
+  await policy.press("Space");
+  await expect(policy).toBeFocused();
+  await expect(page.getByLabel("Scenario duration")).toHaveText("24s");
+  await expect(step(page, "transform")).toHaveAttribute("data-state", "succeeded");
+  await expect(step(page, "publish")).toHaveAttribute("data-state", "blocked");
+});
+
 test("keeps a simulated failure out of the imported workflow", async ({ page }, testInfo) => {
   await openEditor(page, testInfo);
   await importSample(page, "rehearsal-import");
