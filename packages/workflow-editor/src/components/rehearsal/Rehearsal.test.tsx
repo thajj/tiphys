@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { createStarterWorkflow } from '../../workflows/starterWorkflow';
+import { parseYamlToWorkflow } from '@tiphys/workflow-domain';
+import { buildStarterWorkflowYaml, createStarterWorkflow } from '../../workflows/starterWorkflow';
 import { Rehearsal } from './Rehearsal';
 
 function setup() {
@@ -12,6 +13,27 @@ function setup() {
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('Rehearsal controls', () => {
+  it('compares failure policies and resets to the imported setting without editing YAML', () => {
+    const yaml = buildStarterWorkflowYaml('workflows')
+      .replace('dag:', 'dag:\n        failFast: false')
+      .replace('entrypoint: main', 'entrypoint: main\n  parallelism: 1');
+    const { nodes, edges, spec } = parseYamlToWorkflow(yaml)!;
+    render(<Rehearsal nodes={nodes} edges={edges} spec={spec} starter={false} />);
+    fireEvent.click(button('Inspect validate'));
+    fireEvent.click(button('Fail step'));
+    const policy = () => screen.getByRole('checkbox', { name: 'Fail fast' });
+    expect(policy()).not.toBeChecked();
+    expect(screen.getByLabelText('Scenario duration')).toHaveTextContent('24s');
+    fireEvent.click(policy());
+    expect(screen.getByLabelText('Scenario duration')).toHaveTextContent('16s');
+    expect(button('Inspect transform')).toHaveAccessibleDescription(/Fail fast stopped new tasks when validate failed/);
+    expect(button('Inspect publish')).toHaveAccessibleDescription('Blocked by validate');
+    expect(spec.editorSource?.document.spec.templates[0].dag.failFast).toBe(false);
+    fireEvent.click(button('Reset scenario'));
+    fireEvent.click(button('Fail step'));
+    expect(policy()).not.toBeChecked();
+  });
+
   it('moves the timeline focus, graph selection and settings together', () => {
     setup();
     const first = button('Inspect collect');

@@ -11,6 +11,11 @@ import './rehearsal.css';
 
 export type StepState = RehearsalStep['outcome'] | 'pending' | 'running';
 
+export function blockReason(step: RehearsalStep, labels: Map<string, string>) {
+  const label = labels.get(step.blockedBy!);
+  return step.blockedByFailFast ? `Fail fast stopped new tasks when ${label} failed` : `Blocked by ${label}`;
+}
+
 export function stateAt(step: RehearsalStep, time: number): StepState {
   if (time >= step.end) return step.outcome;
   return time < step.start ? 'pending' : 'running';
